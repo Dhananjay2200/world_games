@@ -51,7 +51,7 @@ npm-debug.log*
 *.log
 *.sqlite3
 *.db
-data/
+/data/
 pgdata/
 
 # OS
