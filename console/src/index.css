@@ -1,0 +1,322 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   Tactile Control Console — Skeuomorphic Material Design Tokens
+   ========================================================================== */
+:root {
+  --font-slab: "Zilla Slab", Georgia, Cambria, serif;
+  --font-nixie: "Orbitron", ui-monospace, SFMono-Regular, monospace;
+  --font-body: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* Shared Base + Verdict Desk (Dark Studio) */
+:root,
+[data-site="verdict"][data-mode="dark"] {
+  --chassis-bg: #1a1c20;
+  --chassis-surface: #22252b;
+  --rail-bg: linear-gradient(180deg, #3c2415 0%, #2a180e 50%, #21120a 100%);
+  --rail-grain: repeating-linear-gradient(
+    90deg,
+    rgba(255, 220, 180, 0.03) 0px,
+    rgba(255, 220, 180, 0.03) 2px,
+    rgba(0, 0, 0, 0.16) 2px,
+    rgba(0, 0, 0, 0.16) 6px
+  );
+  --panel-bg: linear-gradient(155deg, #1b2844 0%, #121c33 55%, #0e1629 100%);
+  --panel-well: #0b1120;
+  --panel-stitch: rgba(217, 179, 108, 0.35);
+  --bevel-light: rgba(255, 255, 255, 0.16);
+  --bevel-dark: rgba(0, 0, 0, 0.72);
+  --panel-shadow: 0 18px 34px -10px rgba(0, 0, 0, 0.78), 0 4px 10px rgba(0, 0, 0, 0.55);
+
+  --text-main: #f4efe3;
+  --text-sub: #c6c0b4;
+  --text-engraved: #d8ccb3;
+  --engraved-shadow: 0 -1px 0 rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  --accent: #d4a64a;
+  --accent-deep: #8c6621;
+  --signal: #c93b3b;
+  --bezel-metal: linear-gradient(145deg, #e2be6e 0%, #9b7428 48%, #5e4414 100%);
+  --keycap-bg: linear-gradient(180deg, #f3ecdc 0%, #dcd1ba 100%);
+  --keycap-text: #1c1813;
+  --ledger-paper: linear-gradient(180deg, #f5efe1 0%, #ebe2ce 100%);
+  --ledger-line: rgba(110, 92, 62, 0.22);
+  --ledger-text: #1c1a16;
+  --trim-strap: repeating-linear-gradient(
+    90deg,
+    #4c2d19 0px,
+    #4c2d19 16px,
+    #361e10 16px,
+    #361e10 18px
+  );
+}
+
+/* Verdict Desk — Daylight Mode */
+[data-site="verdict"][data-mode="light"] {
+  --chassis-bg: #d4d0c7;
+  --chassis-surface: #dedad1;
+  --rail-bg: linear-gradient(180deg, #6b4328 0%, #52321c 55%, #402614 100%);
+  --rail-grain: repeating-linear-gradient(
+    90deg,
+    rgba(255, 240, 210, 0.06) 0px,
+    rgba(255, 240, 210, 0.06) 2px,
+    rgba(0, 0, 0, 0.12) 2px,
+    rgba(0, 0, 0, 0.12) 6px
+  );
+  --panel-bg: linear-gradient(155deg, #273b63 0%, #1d2d4d 60%, #16233d 100%);
+  --panel-well: #10192c;
+  --panel-stitch: rgba(232, 198, 130, 0.42);
+  --bevel-light: rgba(255, 255, 255, 0.48);
+  --bevel-dark: rgba(25, 22, 18, 0.45);
+  --panel-shadow: 0 14px 26px -10px rgba(24, 22, 18, 0.36), 0 4px 8px rgba(0, 0, 0, 0.2);
+
+  --text-main: #f5f1e6;
+  --text-sub: #d7d2c6;
+  --text-engraved: #f0e6d2;
+  --engraved-shadow: 0 -1px 0 rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.22);
+
+  --accent: #e0b354;
+  --accent-deep: #9b7428;
+  --signal: #d64545;
+  --bezel-metal: linear-gradient(145deg, #f2d282 0%, #b38834 50%, #73541a 100%);
+  --keycap-bg: linear-gradient(180deg, #fbf7ee 0%, #e4dac5 100%);
+  --keycap-text: #1c1813;
+  --ledger-paper: linear-gradient(180deg, #faf5e9 0%, #efe6d3 100%);
+  --ledger-line: rgba(110, 92, 62, 0.24);
+  --ledger-text: #1a1814;
+  --trim-strap: repeating-linear-gradient(
+    90deg,
+    #6a3f23 0px,
+    #6a3f23 16px,
+    #4c2b16 16px,
+    #4c2b16 18px
+  );
+}
+
+/* World Tourist — Dark Anodized Console */
+[data-site="tourist"][data-mode="dark"] {
+  --chassis-bg: #182022;
+  --chassis-surface: #1f292c;
+  --rail-bg: linear-gradient(180deg, #27363a 0%, #1d292c 60%, #151e20 100%);
+  --rail-grain: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  --panel-bg: linear-gradient(155deg, #1b4d52 0%, #133b40 55%, #0e2c30 100%);
+  --panel-well: #091d20;
+  --panel-stitch: rgba(242, 166, 90, 0.36);
+  --bevel-light: rgba(215, 248, 245, 0.18);
+  --bevel-dark: rgba(0, 0, 0, 0.72);
+  --panel-shadow: 0 18px 34px -10px rgba(0, 0, 0, 0.75), 0 4px 10px rgba(0, 0, 0, 0.5);
+
+  --text-main: #f3f1ea;
+  --text-sub: #c1d0ce;
+  --text-engraved: #e4ded0;
+  --engraved-shadow: 0 -1px 0 rgba(0, 0, 0, 0.82), 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  --accent: #f08a2b;
+  --accent-deep: #a4540f;
+  --signal: #f08a2b;
+  --bezel-metal: linear-gradient(145deg, #d7e0e2 0%, #8a999c 48%, #4d595c 100%);
+  --keycap-bg: linear-gradient(180deg, #f3e7d0 0%, #d8c4a0 100%);
+  --keycap-text: #1c1914;
+  --ledger-paper: linear-gradient(180deg, #f7f1e3 0%, #eadec8 100%);
+  --ledger-line: rgba(96, 78, 52, 0.22);
+  --ledger-text: #1e1a15;
+  --trim-strap: repeating-linear-gradient(
+    90deg,
+    #8d5b34 0px,
+    #8d5b34 14px,
+    #6e4424 14px,
+    #6e4424 16px
+  );
+}
+
+/* World Tourist — Daylight Anodized Console */
+[data-site="tourist"][data-mode="light"] {
+  --chassis-bg: #cdd5d4;
+  --chassis-surface: #d9e0df;
+  --rail-bg: linear-gradient(180deg, #8b9a9d 0%, #6d7c7f 58%, #576467 100%);
+  --rail-grain: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.08) 0px,
+    rgba(255, 255, 255, 0.08) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  --panel-bg: linear-gradient(155deg, #226268 0%, #194d52 60%, #133c40 100%);
+  --panel-well: #0c272a;
+  --panel-stitch: rgba(246, 178, 107, 0.44);
+  --bevel-light: rgba(255, 255, 255, 0.5);
+  --bevel-dark: rgba(15, 25, 26, 0.45);
+  --panel-shadow: 0 14px 26px -10px rgba(15, 28, 30, 0.35), 0 4px 8px rgba(0, 0, 0, 0.2);
+
+  --text-main: #f7f5ef;
+  --text-sub: #d2e0de;
+  --text-engraved: #f2ede2;
+  --engraved-shadow: 0 -1px 0 rgba(0, 0, 0, 0.65), 0 1px 0 rgba(255, 255, 255, 0.22);
+
+  --accent: #f39132;
+  --accent-deep: #ad5910;
+  --signal: #f39132;
+  --bezel-metal: linear-gradient(145deg, #eef3f4 0%, #a5b2b4 50%, #6b787a 100%);
+  --keycap-bg: linear-gradient(180deg, #fbf5e9 0%, #e4d4b7 100%);
+  --keycap-text: #1c1914;
+  --ledger-paper: linear-gradient(180deg, #fbf6ea 0%, #efe3cc 100%);
+  --ledger-line: rgba(96, 78, 52, 0.24);
+  --ledger-text: #1e1a15;
+  --trim-strap: repeating-linear-gradient(
+    90deg,
+    #9c663b 0px,
+    #9c663b 14px,
+    #784c29 14px,
+    #784c29 16px
+  );
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-body);
+  font-size: 16px;
+  background-color: var(--chassis-bg);
+  color: var(--text-main);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 400ms Material Cross-Fade on Site or Mode Switch */
+.material-fade {
+  transition:
+    background-color 400ms ease,
+    color 400ms ease,
+    border-color 400ms ease,
+    box-shadow 400ms ease;
+}
+
+.font-slab {
+  font-family: var(--font-slab);
+}
+
+.font-nixie {
+  font-family: var(--font-nixie);
+}
+
+/* Debossed / Engraved Label Typography */
+.engraved-label {
+  font-family: var(--font-slab);
+  color: var(--text-engraved);
+  text-shadow: var(--engraved-shadow);
+  letter-spacing: 0.08em;
+}
+
+/* Tactile Chassis Noise Overlay via inline SVG data URI */
+.chassis-texture {
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.08), transparent 42%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+}
+
+/* Machined Beveled Console Panel */
+.console-panel {
+  position: relative;
+  background: var(--panel-bg);
+  border-top: 1px solid var(--bevel-light);
+  border-left: 1px solid var(--bevel-light);
+  border-right: 1px solid var(--bevel-dark);
+  border-bottom: 1px solid var(--bevel-dark);
+  box-shadow: var(--panel-shadow);
+}
+
+/* Stitched Leather / Luggage-Trim Inner Border */
+.stitched-panel::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--panel-stitch);
+  pointer-events: none;
+}
+
+/* Recessed Well (Search Slot, Nixie Window, Ticker Slot) */
+.recessed-well {
+  background: var(--panel-well);
+  border-top: 1px solid rgba(0, 0, 0, 0.72);
+  border-left: 1px solid rgba(0, 0, 0, 0.65);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.85),
+    inset 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+/* Corner Machine Screw */
+.corner-screw {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 30% 30%, #d5dce0 0%, #6d767c 55%, #2b3034 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.75), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  position: relative;
+}
+.corner-screw::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  right: 2px;
+  height: 1.5px;
+  background: rgba(15, 18, 22, 0.85);
+  transform: translateY(-50%) rotate(-32deg);
+}
+
+/* Paper-Tape Ticker Animation */
+@keyframes tickerScroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-ticker {
+  display: flex;
+  width: max-content;
+  animation: tickerScroll 28s linear infinite;
+}
+.animate-ticker:hover {
+  animation-play-state: paused;
+}
+
+/* Cork / Felt Media Surface */
+.felt-surface {
+  background:
+    radial-gradient(circle at 20% 20%, rgba(255, 225, 180, 0.06), transparent 55%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 2px,
+      rgba(0, 0, 0, 0.04) 2px,
+      rgba(0, 0, 0, 0.04) 4px
+    ),
+    #1c1a16;
+}
+
+/* WCAG AA Focus Ring */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .material-fade,
+  .animate-ticker {
+    transition: none !important;
+    animation: none !important;
+  }
+}
