@@ -22,10 +22,24 @@ import {
   BookOpen,
   Radio,
   Zap,
+  MessageSquare,
+  Activity,
+  Bot,
+  EyeOff,
+  Heart,
+  Share2,
 } from 'lucide-react';
 import { CATEGORY_CONFIG, REGIONS, getCategoryConfig } from '../utils/sportsIcons';
 import PlaybookModal from './PlaybookModal';
 import { apiUrl } from '../config';
+import {
+  getAuthLockoutStatus,
+  loginAdmin,
+  getAdminComments,
+  setCommentVisibility,
+  deleteAdminComment,
+  getTrafficAnalytics,
+} from '../services/api';
 
 export default function AdminPortal({ stats, onRefreshStats }) {
   // Authentication State
@@ -33,13 +47,22 @@ export default function AdminPortal({ stats, onRefreshStats }) {
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('admin123');
   const [authError, setAuthError] = useState('');
+  const [lockSeconds, setLockSeconds] = useState(0);
 
   // Articles & Management State
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
-  const [activeTab, setActiveTab] = useState('ALL'); // ALL, IN_REVIEW, PUBLISHED
+  const [activeTab, setActiveTab] = useState('ALL'); // ALL, IN_REVIEW, PUBLISHED, COMMENTS, TRAFFIC
   const [actionMessage, setActionMessage] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [pageOffset, setPageOffset] = useState(0);
+
+  // Comments & Traffic Analytics State
+  const [adminComments, setAdminComments] = useState([]);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [trafficData, setTrafficData] = useState(null);
+  const [trafficLoading, setTrafficLoading] = useState(false);
 
   // Immediate Generation Modal
   const [showGenModal, setShowGenModal] = useState(false);
@@ -118,9 +141,30 @@ export default function AdminPortal({ stats, onRefreshStats }) {
   // Active Preview Modal
   const [previewArticle, setPreviewArticle] = useState(null);
 
+  // Sync persisted lockout status on mount & tick countdown
+  useEffect(() => {
+    if (token) return;
+    getAuthLockoutStatus()
+      .then((res) => {
+        if (res?.locked && res.retry_after > 0) {
+          setLockSeconds(res.retry_after);
+        }
+      })
+      .catch(() => {});
+  }, [token]);
+
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const t = setInterval(() => {
+      setLockSeconds((s) => (s > 1 ? s - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [lockSeconds]);
+
   // Login handler
   const handleLogin = async (e) => {
     e.preventDefault();
+    if (lockSeconds > 0) return;
     setAuthError('');
     const cleanUser = (username || '').trim();
     const cleanPass = (password || '').trim();
@@ -131,28 +175,21 @@ export default function AdminPortal({ stats, onRefreshStats }) {
     }
 
     try {
-      const res = await fetch(apiUrl('/api/v1/auth/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: cleanUser, password: cleanPass }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        const authToken = data.access_token || data.token;
-        if (authToken) {
-          setToken(authToken);
-          localStorage.setItem('worldgames_admin_token', authToken);
-          setAuthError('');
-        } else {
-          setAuthError('Authentication succeeded but session token was missing.');
-        }
+      const data = await loginAdmin(cleanUser, cleanPass);
+      const authToken = data.access_token || data.token;
+      if (authToken) {
+        setToken(authToken);
+        localStorage.setItem('worldgames_admin_token', authToken);
+        setAuthError('');
+        setLockSeconds(0);
       } else {
-        const errorData = await res.json().catch(() => ({}));
-        setAuthError(errorData.detail || `Login rejected by server (Status ${res.status}). Verify credentials.`);
+        setAuthError('Authentication succeeded but session token was missing.');
       }
     } catch (err) {
-      setAuthError(`Connection error: ${err.message}. Please verify the WorldGames backend is running on port 8001.`);
+      if (err.status === 429 && err.retryAfter > 0) {
+        setLockSeconds(err.retryAfter);
+      }
+      setAuthError(err.message || 'Login rejected by server.');
     }
   };
 
@@ -171,13 +208,17 @@ export default function AdminPortal({ stats, onRefreshStats }) {
 
   // Fetch articles for management (supports silent live updates without table flicker)
   const fetchAdminArticles = useCallback(async ({ silent = false } = {}) => {
+    if (activeTab === 'COMMENTS' || activeTab === 'TRAFFIC') return;
     if (!silent) {
       setLoading(true);
     }
     try {
-      let url = apiUrl('/api/v1/articles?limit=100');
+      let url = apiUrl(`/api/v1/articles?limit=100&offset=${pageOffset}`);
       if (activeTab === 'IN_REVIEW') {
-        url = apiUrl('/api/v1/publish/review-queue?limit=100');
+        url = apiUrl(`/api/v1/publish/review-queue?limit=100&offset=${pageOffset}`);
+      }
+      if (dateFilter) {
+        url += `&date=${encodeURIComponent(dateFilter)}`;
       }
 
       const res = await fetch(url, { cache: 'no-store' });
@@ -196,13 +237,44 @@ export default function AdminPortal({ stats, onRefreshStats }) {
         setLoading(false);
       }
     }
-  }, [activeTab]);
+  }, [activeTab, pageOffset, dateFilter]);
+
+  const fetchCommentsTab = useCallback(async () => {
+    if (!token) return;
+    setCommentsLoading(true);
+    try {
+      const res = await getAdminComments(token);
+      setAdminComments(Array.isArray(res) ? res : res?.comments || []);
+    } catch {
+      setAdminComments([]);
+    } finally {
+      setCommentsLoading(false);
+    }
+  }, [token]);
+
+  const fetchTrafficTab = useCallback(async () => {
+    if (!token) return;
+    setTrafficLoading(true);
+    try {
+      const res = await getTrafficAnalytics(token, 30, 80);
+      setTrafficData(res);
+    } catch {
+      setTrafficData(null);
+    } finally {
+      setTrafficLoading(false);
+    }
+  }, [token]);
 
   useEffect(() => {
-    if (token) {
+    if (!token) return;
+    if (activeTab === 'COMMENTS') {
+      fetchCommentsTab();
+    } else if (activeTab === 'TRAFFIC') {
+      fetchTrafficTab();
+    } else {
       fetchAdminArticles({ silent: false });
     }
-  }, [token, fetchAdminArticles]);
+  }, [token, activeTab, fetchAdminArticles, fetchCommentsTab, fetchTrafficTab]);
 
   // Automatically refresh table whenever live backend stats change (e.g. daemon auto-publishes a story)
   const lastAdminStatsSig = useRef(null);
@@ -399,7 +471,14 @@ export default function AdminPortal({ stats, onRefreshStats }) {
           <p className="text-xs text-slate-400">Authenticate to manage playbooks, sports news & batch publishing</p>
         </div>
 
-        {authError && (
+        {lockSeconds > 0 && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-center justify-between gap-2">
+            <span>Too many failed attempts. Login locked.</span>
+            <span className="font-mono font-bold tabular-nums">{formatDuration(lockSeconds)}</span>
+          </div>
+        )}
+
+        {authError && !lockSeconds && (
           <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{authError}</span>
@@ -429,9 +508,10 @@ export default function AdminPortal({ stats, onRefreshStats }) {
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-emerald-500/20"
+            disabled={lockSeconds > 0}
+            className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-sm transition-all shadow-lg shadow-emerald-500/20"
           >
-            Enter Admin Arena
+            {lockSeconds > 0 ? `Locked (${formatDuration(lockSeconds)})` : 'Enter Admin Arena'}
           </button>
         </form>
       </div>
@@ -616,15 +696,17 @@ export default function AdminPortal({ stats, onRefreshStats }) {
       {/* Article Manager Section */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden space-y-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 'ALL', label: 'All Stories' },
               { id: 'IN_REVIEW', label: `Under Review (${stats?.in_review_count ?? 0})` },
               { id: 'PUBLISHED', label: 'Published' },
+              { id: 'COMMENTS', label: 'Comments' },
+              { id: 'TRAFFIC', label: 'Traffic & AI' },
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => { setActiveTab(tab.id); setSelectedIds([]); }}
+                onClick={() => { setActiveTab(tab.id); setSelectedIds([]); setPageOffset(0); }}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                   activeTab === tab.id
                     ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
@@ -636,8 +718,35 @@ export default function AdminPortal({ stats, onRefreshStats }) {
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
-            {selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3">
+            {activeTab !== 'COMMENTS' && activeTab !== 'TRAFFIC' && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={dateFilter}
+                  onChange={(e) => {
+                    setDateFilter(e.target.value);
+                    setPageOffset(0);
+                  }}
+                  aria-label="Filter articles by IST date"
+                  className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200"
+                />
+                {dateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => { setDateFilter(''); setPageOffset(0); }}
+                    className="text-xs text-slate-400 hover:text-white"
+                  >
+                    Clear
+                  </button>
+                )}
+                <span className="px-2 py-0.5 rounded bg-slate-800 text-[11px] text-emerald-400 font-semibold tabular-nums">
+                  {articles.length} IST shown
+                </span>
+              </div>
+            )}
+
+            {selectedIds.length > 0 && activeTab !== 'COMMENTS' && activeTab !== 'TRAFFIC' && (
               <button
                 onClick={handleBatchPublish}
                 className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 hover:bg-emerald-400 transition-colors shadow-md shadow-emerald-500/25"
@@ -648,7 +757,11 @@ export default function AdminPortal({ stats, onRefreshStats }) {
             )}
 
             <button
-              onClick={() => fetchAdminArticles({ silent: false })}
+              onClick={() => {
+                if (activeTab === 'COMMENTS') fetchCommentsTab();
+                else if (activeTab === 'TRAFFIC') fetchTrafficTab();
+                else fetchAdminArticles({ silent: false });
+              }}
               className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors"
               title="Refresh Table"
             >
@@ -658,6 +771,7 @@ export default function AdminPortal({ stats, onRefreshStats }) {
         </div>
 
         {/* Playbook Table */}
+        {activeTab !== 'COMMENTS' && activeTab !== 'TRAFFIC' && (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-slate-950/70 text-slate-400 uppercase tracking-wider border-b border-slate-800">
@@ -675,6 +789,7 @@ export default function AdminPortal({ stats, onRefreshStats }) {
                 <th className="p-3">Category</th>
                 <th className="p-3">Region & Origin</th>
                 <th className="p-3">Score</th>
+                <th className="p-3">Likes / Shares</th>
                 <th className="p-3">Status</th>
                 <th className="p-3 text-right">Actions</th>
               </tr>
@@ -751,6 +866,19 @@ export default function AdminPortal({ stats, onRefreshStats }) {
                         <span className="font-bold text-amber-400">{art.score?.toFixed(1)}/10</span>
                       </td>
 
+                      <td className="p-3 whitespace-nowrap">
+                        <div className="inline-flex items-center gap-3 text-xs tabular-nums">
+                          <span className="inline-flex items-center gap-1 text-rose-400" title="Likes">
+                            <Heart className="w-3.5 h-3.5" />
+                            {art.likes_count ?? 0}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-sky-400" title="Shares">
+                            <Share2 className="w-3.5 h-3.5" />
+                            {art.shares_count ?? 0}
+                          </span>
+                        </div>
+                      </td>
+
                       <td className="p-3">
                         <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider ${
                           art.status === 'PUBLISHED'
@@ -795,6 +923,168 @@ export default function AdminPortal({ stats, onRefreshStats }) {
             </tbody>
           </table>
         </div>
+        )}
+
+        {/* Pagination Controls */}
+        {activeTab !== 'COMMENTS' && activeTab !== 'TRAFFIC' && (
+          <div className="flex items-center justify-between pt-2 text-xs text-slate-400">
+            <button
+              type="button"
+              disabled={pageOffset === 0}
+              onClick={() => setPageOffset((o) => Math.max(0, o - 100))}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-semibold"
+            >
+              Prev 100
+            </button>
+            <span className="tabular-nums">Offset {pageOffset}</span>
+            <button
+              type="button"
+              disabled={articles.length < 100}
+              onClick={() => setPageOffset((o) => o + 100)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-semibold"
+            >
+              Next 100
+            </button>
+          </div>
+        )}
+
+        {/* Comments Moderation View */}
+        {activeTab === 'COMMENTS' && (
+          <div className="space-y-3 pt-2">
+            {commentsLoading ? (
+              <div className="p-6 text-center text-xs text-slate-400">Loading reader comments...</div>
+            ) : adminComments.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">No reader comments yet.</div>
+            ) : (
+              adminComments.map((cm) => {
+                const isVisible = !cm.is_hidden;
+                return (
+                <div key={cm.id} className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1 max-w-2xl">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-bold text-white">{cm.author_name}</span>
+                      <span className="text-slate-500">on {cm.article_title || `Article #${cm.article_id}`}</span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${isVisible ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                        {isVisible ? 'VISIBLE' : 'HIDDEN'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300">{cm.content}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await setCommentVisibility(token, cm.id, !isVisible);
+                        fetchCommentsTab();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 inline-flex items-center gap-1"
+                    >
+                      <EyeOff className="w-3.5 h-3.5" />
+                      {isVisible ? 'Hide' : 'Show'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteAdminComment(token, cm.id);
+                        fetchCommentsTab();
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs text-red-400 inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Traffic & AI View */}
+        {activeTab === 'TRAFFIC' && (
+          <div className="space-y-5 pt-2">
+            {trafficLoading ? (
+              <div className="p-6 text-center text-xs text-slate-400">Loading AI & Traffic telemetry...</div>
+            ) : !trafficData ? (
+              <div className="p-6 text-center text-xs text-slate-400">No telemetry available yet.</div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <div className="text-[11px] uppercase text-slate-400">Total Visits (30d)</div>
+                    <div className="text-2xl font-bold text-white tabular-nums mt-1">{trafficData.total_visits}</div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <div className="text-[11px] uppercase text-emerald-400 flex items-center gap-1.5">
+                      <Bot className="w-3.5 h-3.5" /> AI Tools & Bot Fetch
+                    </div>
+                    <div className="text-2xl font-bold text-emerald-400 tabular-nums mt-1">{trafficData.ai_visits}</div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <div className="text-[11px] uppercase text-slate-400">Detected Sources</div>
+                    <div className="text-2xl font-bold text-white tabular-nums mt-1">{trafficData.breakdown?.length || 0}</div>
+                  </div>
+                </div>
+
+                {trafficData.breakdown?.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {trafficData.breakdown.map((b, idx) => (
+                      <div key={idx} className="p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+                        <div className="text-xs font-bold text-white truncate">{b.source}</div>
+                        <div className="text-[10px] text-slate-400 uppercase">{b.source_type}</div>
+                        <div className="text-lg font-bold text-emerald-400 tabular-nums mt-1">{b.count}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="border-b border-slate-800 text-slate-400 uppercase text-[10px]">
+                      <tr>
+                        <th className="py-2 px-3">Time (IST)</th>
+                        <th className="py-2 px-3">Source</th>
+                        <th className="py-2 px-3">Type</th>
+                        <th className="py-2 px-3">Device</th>
+                        <th className="py-2 px-3">Location</th>
+                        <th className="py-2 px-3">Duration</th>
+                        <th className="py-2 px-3">Path</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {(trafficData.recent_events || []).map((ev) => {
+                        const badge =
+                          ev.source_type === 'ai_crawler'
+                            ? 'AI FETCH'
+                            : ev.source_type === 'ai_search'
+                            ? 'AI USER'
+                            : ev.source_type === 'search_crawler'
+                            ? 'BOT FETCH'
+                            : ev.source_type?.toUpperCase() || 'DIRECT';
+                        return (
+                          <tr key={ev.id} className="hover:bg-slate-800/30">
+                            <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap">{ev.created_at_ist || ev.created_at}</td>
+                            <td className="py-2.5 px-3 font-semibold text-white">{ev.source}</td>
+                            <td className="py-2.5 px-3">
+                              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                                {badge}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-300">{ev.device_name || 'Unknown'}</td>
+                            <td className="py-2.5 px-3 text-sky-400">{ev.location || 'Unknown'}</td>
+                            <td className="py-2.5 px-3 tabular-nums text-slate-300">{ev.duration_seconds || 0}s</td>
+                            <td className="py-2.5 px-3 text-emerald-400 truncate max-w-[200px]">{ev.path}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Manual Game / News Generation Modal */}

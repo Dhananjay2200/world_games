@@ -39,6 +39,8 @@ def serialize_article(article: GameArticle) -> Dict[str, Any]:
         "image_license": article.image_license,
         "seo_keywords": article.seo_keywords,
         "reading_time_minutes": article.reading_time_minutes,
+        "likes_count": int(getattr(article, "likes_count", 0) or 0),
+        "shares_count": int(getattr(article, "shares_count", 0) or 0),
         "published_at": article.published_at.isoformat() if article.published_at else None,
         "created_at": article.created_at.isoformat() if article.created_at else None,
         "updated_at": article.updated_at.isoformat() if article.updated_at else None,

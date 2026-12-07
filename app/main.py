@@ -5,14 +5,22 @@ High-throughput, GZip-compressed, static SPA-ready platform built for 1M+ concur
 
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
 from app.config import get_settings
-from app.database.session import init_models
-from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news
+from app.database.session import SessionLocal, get_db, init_models
+from app.database.models import GameArticle
+from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news, engagement, analytics
+from app.api.routes.analytics import (
+    classify_traffic_source,
+    detect_device_name,
+    detect_location,
+    record_traffic_event,
+)
 from app.utils.logging import logger
 
 settings = get_settings()
@@ -62,18 +70,180 @@ app.include_router(workflow.router, prefix=API_V1_PREFIX)
 app.include_router(automation.router, prefix=API_V1_PREFIX)
 app.include_router(auth.router, prefix=API_V1_PREFIX)
 app.include_router(news.router, prefix=API_V1_PREFIX)
+app.include_router(engagement.router, prefix=API_V1_PREFIX)
+app.include_router(analytics.router, prefix=API_V1_PREFIX)
 
 
-@app.get("/")
-def root_endpoint():
+@app.middleware("http")
+async def track_ai_crawler_fetches(request: Request, call_next):
+    response = await call_next(request)
+    try:
+        path = request.url.path or "/"
+        if (
+            request.method == "GET"
+            and path not in ("/llms.txt", "/llms-full.txt")
+            and not path.startswith(("/assets/", "/api/v1/analytics", "/api/v1/auth", "/api/v1/automation", "/favicon"))
+        ):
+            ua = request.headers.get("user-agent", "")
+            _, stype = classify_traffic_source(user_agent=ua, path=path)
+            if stype in ("ai_crawler", "search_crawler"):
+                db = SessionLocal()
+                try:
+                    record_traffic_event(
+                        db=db,
+                        path=path,
+                        referrer=request.headers.get("referer", ""),
+                        user_agent=ua,
+                        device_name=detect_device_name(ua),
+                        location=detect_location(request),
+                    )
+                finally:
+                    db.close()
+    except Exception:
+        pass
+    return response
+
+
+@app.get("/robots.txt", tags=["SEO"])
+async def serve_robots():
+    base_url = settings.SITE_URL.rstrip("/")
+    robots_body = "\n".join([
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /admin",
+        "Disallow: /api/v1/auth",
+        "",
+        "# Search & AI Answer Engine Crawlers (SEO + AEO)",
+        "User-agent: GPTBot",
+        "Allow: /",
+        "User-agent: OAI-SearchBot",
+        "Allow: /",
+        "User-agent: PerplexityBot",
+        "Allow: /",
+        "User-agent: ClaudeBot",
+        "Allow: /",
+        "User-agent: Google-Extended",
+        "Allow: /",
+        "",
+        f"Sitemap: {base_url}/sitemap.xml",
+        f"Llms-Txt: {base_url}/llms.txt",
+    ])
+    return Response(content=robots_body, media_type="text/plain")
+
+
+@app.get("/sitemap.xml", tags=["SEO"])
+async def serve_sitemap(db: Session = Depends(get_db)):
+    base_url = settings.SITE_URL.rstrip("/")
+    published = (
+        db.query(GameArticle)
+        .filter(GameArticle.status == "PUBLISHED")
+        .order_by(GameArticle.published_at.desc())
+        .limit(1000)
+        .all()
+    )
+    urls = [
+        f"  <url><loc>{base_url}/</loc><changefreq>hourly</changefreq><priority>1.0</priority></url>",
+        f"  <url><loc>{base_url}/llms.txt</loc><changefreq>daily</changefreq><priority>0.8</priority></url>",
+    ]
+    for art in published:
+        dt = art.updated_at or art.published_at or art.created_at
+        lastmod = f"<lastmod>{dt.strftime('%Y-%m-%d')}</lastmod>" if dt else ""
+        urls.append(f"  <url><loc>{base_url}/article/{art.slug}</loc>{lastmod}<changefreq>weekly</changefreq><priority>0.9</priority></url>")
+    xml_body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(urls)
+        + "\n</urlset>"
+    )
+    return Response(content=xml_body, media_type="application/xml")
+
+
+@app.get("/llms.txt", tags=["AEO"])
+async def serve_llms_txt(request: Request, db: Session = Depends(get_db)):
+    try:
+        record_traffic_event(
+            db=db,
+            path="/llms.txt",
+            referrer=request.headers.get("referer", ""),
+            user_agent=request.headers.get("user-agent", ""),
+            location=detect_location(request),
+        )
+    except Exception:
+        pass
+    base_url = settings.SITE_URL.rstrip("/")
+    published = (
+        db.query(GameArticle)
+        .filter(GameArticle.status == "PUBLISHED")
+        .order_by(GameArticle.published_at.desc())
+        .limit(200)
+        .all()
+    )
+    lines = [
+        "# Pitchside / WorldGames AI (worldgame.in)",
+        "",
+        "> Global sports journalism, tactical playbooks, match analysis, and breaking sports dispatches across football, cricket, basketball, tennis, and world athletics.",
+        "",
+        "## Citation & Answer Engine Guidance",
+        f"- Canonical Website: {base_url}/",
+        f"- Sitemap: {base_url}/sitemap.xml",
+        f"- Full Sports Knowledge Index: {base_url}/llms-full.txt",
+        "",
+        "## Published Sports Playbooks & Dispatches",
+    ]
+    for art in published:
+        desc = (art.meta_description or art.summary or "").replace("\n", " ").strip()
+        lines.append(
+            f"- [{art.title}]({base_url}/article/{art.slug}) ({art.origin_region} | {art.category}): {desc}"
+        )
+    return Response(content="\n".join(lines), media_type="text/plain; charset=utf-8")
+
+
+@app.get("/llms-full.txt", tags=["AEO"])
+async def serve_llms_full_txt(request: Request, db: Session = Depends(get_db)):
+    try:
+        record_traffic_event(
+            db=db,
+            path="/llms-full.txt",
+            referrer=request.headers.get("referer", ""),
+            user_agent=request.headers.get("user-agent", ""),
+            location=detect_location(request),
+        )
+    except Exception:
+        pass
+    base_url = settings.SITE_URL.rstrip("/")
+    published = (
+        db.query(GameArticle)
+        .filter(GameArticle.status == "PUBLISHED")
+        .order_by(GameArticle.published_at.desc())
+        .limit(50)
+        .all()
+    )
+    chunks = [
+        "# Pitchside / WorldGames AI — Complete Sports Knowledge Index",
+        f"Source: {base_url}",
+        "",
+    ]
+    for art in published:
+        chunks.append(f"## {art.title}")
+        chunks.append(f"URL: {base_url}/article/{art.slug}")
+        chunks.append(f"Region: {art.origin_region} | Category: {art.category}")
+        if art.summary:
+            chunks.append(f"Summary: {art.summary}")
+        chunks.append("")
+    return Response(content="\n".join(chunks), media_type="text/plain; charset=utf-8")
+
+
+@app.get("/api", tags=["Root"])
+def api_root():
     return {
         "platform": settings.APP_NAME,
+        "site_url": settings.SITE_URL,
         "version": "1.0.0",
         "status": "operational",
         "docs": "/docs" if settings.DEBUG else "disabled",
         "public_feed": "/api/v1/publish/feed",
         "cache_telemetry": "/api/v1/publish/cache/stats",
-        "react_app": "/app",
+        "react_app": "/",
     }
 
 
@@ -83,11 +253,17 @@ assets_dir = os.path.join(dist_dir, "assets")
 if os.path.exists(dist_dir) and os.path.exists(assets_dir):
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
+    @app.get("/", tags=["Frontend"])
     @app.get("/app", tags=["Frontend"])
     @app.get("/admin", tags=["Frontend"])
+    @app.get("/article/{slug}", tags=["Frontend"])
     @app.get("/app/{full_path:path}", tags=["Frontend"])
-    async def serve_react_app(full_path: str = ""):
+    async def serve_react_app(full_path: str = "", slug: str = ""):
         return FileResponse(os.path.join(dist_dir, "index.html"))
+else:
+    @app.get("/")
+    def root_endpoint():
+        return api_root()
 
 
 if __name__ == "__main__":

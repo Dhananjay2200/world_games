@@ -91,3 +91,124 @@ export async function fetchTaxonomy() {
 export async function fetchSystemStats() {
   return requestJson('/api/v1/publish/stats', { cache: 'no-store' });
 }
+
+/**
+ * Auth lockout status & login with 429 retryAfter propagation.
+ */
+export async function getAuthLockoutStatus() {
+  return requestJson('/api/v1/auth/lockout-status', { cache: 'no-store' });
+}
+
+export async function loginAdmin(username, password) {
+  const response = await fetch(apiUrl('/api/v1/auth/login'), {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ username, password }),
+  });
+
+  if (response.ok) {
+    return response.json();
+  }
+
+  let detail = `Login rejected by server (Status ${response.status}).`;
+  let retryAfter = Number(response.headers.get('Retry-After') || 0);
+  try {
+    const data = await response.json();
+    if (data?.detail) detail = data.detail;
+  } catch {
+    // ignore
+  }
+  const err = new Error(detail);
+  err.status = response.status;
+  err.retryAfter = Number.isFinite(retryAfter) ? retryAfter : 0;
+  throw err;
+}
+
+/**
+ * Article Engagement: Likes, Shares, Comments
+ */
+export async function likeArticle(articleId) {
+  return requestJson(`/api/v1/engagement/articles/${encodeURIComponent(articleId)}/like`, {
+    method: 'POST',
+  });
+}
+
+export async function unlikeArticle(articleId) {
+  return requestJson(`/api/v1/engagement/articles/${encodeURIComponent(articleId)}/unlike`, {
+    method: 'POST',
+  });
+}
+
+export async function shareArticle(articleId) {
+  return requestJson(`/api/v1/engagement/articles/${encodeURIComponent(articleId)}/share`, {
+    method: 'POST',
+  });
+}
+
+export async function getArticleComments(articleId) {
+  return requestJson(`/api/v1/engagement/articles/${encodeURIComponent(articleId)}/comments`, {
+    cache: 'no-store',
+  });
+}
+
+export async function postArticleComment(articleId, payload) {
+  return requestJson(`/api/v1/engagement/articles/${encodeURIComponent(articleId)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Admin Comment Moderation
+ */
+export async function getAdminComments(token, visibleOnly) {
+  const params = new URLSearchParams({ limit: '100' });
+  if (typeof visibleOnly === 'boolean') params.set('visible_only', String(visibleOnly));
+  return requestJson(`/api/v1/engagement/admin/comments?${params.toString()}`, {
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function setCommentVisibility(token, commentId, isVisible) {
+  return requestJson(
+    `/api/v1/engagement/admin/comments/${encodeURIComponent(commentId)}/visibility?hidden=${Boolean(!isVisible)}`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+}
+
+export async function deleteAdminComment(token, commentId) {
+  return requestJson(`/api/v1/engagement/admin/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+/**
+ * Traffic & AI Analytics
+ */
+export async function trackVisit(payload) {
+  try {
+    return await requestJson('/api/v1/analytics/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function getTrafficAnalytics(token, days = 30, limit = 80) {
+  return requestJson(`/api/v1/analytics/traffic?days=${days}&limit=${limit}`, {
+    cache: 'no-store',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}

@@ -52,6 +52,8 @@ class GameArticle(Base):
     
     seo_keywords = Column(Text, nullable=True)
     reading_time_minutes = Column(Integer, default=6)
+    likes_count = Column(Integer, default=0, nullable=False)
+    shares_count = Column(Integer, default=0, nullable=False)
     
     published_at = Column(DateTime, nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
@@ -80,6 +82,47 @@ class QualityEvaluation(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     article = relationship("GameArticle", back_populates="evaluations")
+
+
+class SystemSetting(Base):
+    """Stores persistent runtime key-value settings (auth lockouts, automation flags)."""
+    __tablename__ = "system_settings"
+
+    id = Column(Integer, primary_key=True, index=True)
+    key = Column(String(120), unique=True, nullable=False, index=True)
+    value = Column(Text, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class GameComment(Base):
+    """Reader comments on published sports articles."""
+    __tablename__ = "game_comments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    article_id = Column(Integer, ForeignKey("game_articles.id", ondelete="CASCADE"), nullable=False, index=True)
+    author_name = Column(String(120), nullable=False)
+    content = Column(Text, nullable=False)
+    is_hidden = Column(Boolean, default=False, nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class TrafficEvent(Base):
+    """Tracks website, AI-engine, and bot visits with device, location, and session duration."""
+    __tablename__ = "traffic_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    source_name = Column(String(100), nullable=False, index=True)
+    source_type = Column(String(50), nullable=False, index=True)
+    referrer = Column(String(1000), nullable=True)
+    user_agent = Column(String(500), nullable=True)
+    path = Column(String(500), nullable=False)
+    article_slug = Column(String(500), nullable=True, index=True)
+    device_name = Column(String(120), nullable=True)
+    location = Column(String(200), nullable=True)
+    session_id = Column(String(100), nullable=True, index=True)
+    duration_seconds = Column(Integer, default=0, nullable=False)
+    last_seen_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
 
 
 class AutomationState(Base):

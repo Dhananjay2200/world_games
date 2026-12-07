@@ -8,8 +8,18 @@ import {
   Calendar,
   Tag,
   ShieldCheck,
+  Heart,
+  Share2,
+  MessageSquare,
 } from 'lucide-react';
-import { fetchFeed } from '../services/api';
+import {
+  fetchFeed,
+  likeArticle,
+  unlikeArticle,
+  getArticleComments,
+  postArticleComment,
+} from '../services/api';
+import ShareModal from './pitchside/ShareModal';
 import {
   FALLBACK_IMAGE,
   formatPublishedDate,
@@ -23,6 +33,15 @@ import { ArticleCard } from './NewsGrid';
 export default function ArticleDetail({ article, onBack, onSelectArticle }) {
   const [scrollProgress, setScrollProgress] = useState(0);
   const [relatedArticles, setRelatedArticles] = useState([]);
+  const [likesCount, setLikesCount] = useState(article?.likes_count ?? 0);
+  const [sharesCount, setSharesCount] = useState(article?.shares_count ?? 0);
+  const [liked, setLiked] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [comments, setComments] = useState([]);
+  const [commentAuthor, setCommentAuthor] = useState('');
+  const [commentText, setCommentText] = useState('');
+  const [commentStatus, setCommentStatus] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
 
   // Scroll to top when article changes & attach reading progress listener
   useEffect(() => {
@@ -44,7 +63,88 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
     return () => window.removeEventListener('scroll', handleScroll);
   }, [article?.id, article?.slug]);
 
-  // Load "More in Gaming" related cards
+  // Load engagement counts & comments when article changes
+  useEffect(() => {
+    if (!article?.id) return;
+    setLikesCount(article.likes_count ?? 0);
+    setSharesCount(article.shares_count ?? 0);
+    setLiked(localStorage.getItem(`wg_liked_${article.id}`) === '1');
+    setShowShareModal(false);
+    setCommentStatus('');
+
+    if (typeof article.id === 'number') {
+      getArticleComments(article.id)
+        .then((res) => setComments(Array.isArray(res) ? res : res?.comments || []))
+        .catch(() => setComments([]));
+    } else {
+      setComments([]);
+    }
+  }, [article?.id, article?.likes_count, article?.shares_count]);
+
+  const handleToggleLike = async () => {
+    if (!article?.id || typeof article.id !== 'number') {
+      setLiked((v) => !v);
+      setLikesCount((c) => (liked ? Math.max(0, c - 1) : c + 1));
+      return;
+    }
+    try {
+      if (liked) {
+        const res = await unlikeArticle(article.id);
+        setLikesCount(res.likes_count);
+        setLiked(false);
+        localStorage.removeItem(`wg_liked_${article.id}`);
+      } else {
+        const res = await likeArticle(article.id);
+        setLikesCount(res.likes_count);
+        setLiked(true);
+        localStorage.setItem(`wg_liked_${article.id}`, '1');
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  };
+
+  const handleShare = () => {
+    setShowShareModal(true);
+  };
+
+  const handlePostComment = async (e) => {
+    e.preventDefault();
+    if (!commentAuthor.trim() || !commentText.trim()) return;
+    if (typeof article?.id !== 'number') {
+      setComments((prev) => [
+        {
+          id: Date.now(),
+          author_name: commentAuthor.trim(),
+          content: commentText.trim(),
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      setCommentAuthor('');
+      setCommentText('');
+      setCommentStatus('Comment posted');
+      return;
+    }
+    setSubmittingComment(true);
+    setCommentStatus('');
+    try {
+      const created = await postArticleComment(article.id, {
+        author_name: commentAuthor.trim(),
+        content: commentText.trim(),
+      });
+      setComments((prev) => [created, ...prev]);
+      setCommentAuthor('');
+      setCommentText('');
+      setCommentStatus('Comment published');
+    } catch (err) {
+      setCommentStatus(err.message || 'Could not post comment');
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  // Load "More in Sports" related cards
   useEffect(() => {
     if (!article) return;
     let active = true;
@@ -269,6 +369,90 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
           </ReactMarkdown>
         </div>
 
+        {/* Engagement Bar: Like, Share & Comments */}
+        <section aria-label="Reader engagement" className="mt-10 pt-6 border-t border-[#232A38] space-y-8">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleToggleLike}
+              className={`min-h-[44px] px-4 rounded-xl border text-sm font-semibold inline-flex items-center gap-2 transition-colors ${
+                liked
+                  ? 'bg-[#FF6A2B]/20 border-[#FF6A2B] text-[#FF6A2B]'
+                  : 'bg-[#151A23] border-[#232A38] text-[#F3F4F6] hover:border-[#FF6A2B]/60'
+              }`}
+            >
+              <Heart className={`w-4 h-4 ${liked ? 'fill-[#FF6A2B]' : ''}`} />
+              <span className="tabular-nums">{likesCount}</span>
+              <span>{liked ? 'Liked' : 'Like'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShare}
+              className="min-h-[44px] px-4 rounded-xl bg-[#151A23] border border-[#232A38] text-[#F3F4F6] hover:border-[#10B981]/60 text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+            >
+              <Share2 className="w-4 h-4 text-[#10B981]" />
+              <span className="tabular-nums">{sharesCount}</span>
+              <span>Share</span>
+            </button>
+
+            <span className="inline-flex items-center gap-2 text-sm text-[#9CA3AF] ml-auto tabular-nums">
+              <MessageSquare className="w-4 h-4" />
+              {comments.length} {comments.length === 1 ? 'Comment' : 'Comments'}
+            </span>
+          </div>
+
+          {/* Comment Composer */}
+          <form onSubmit={handlePostComment} className="p-5 rounded-2xl bg-[#151A23] border border-[#232A38] space-y-3">
+            <h3 className="font-display font-bold text-lg text-[#F3F4F6]">Join the Discussion</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={commentAuthor}
+                onChange={(e) => setCommentAuthor(e.target.value)}
+                placeholder="Your name"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0E14] border border-[#232A38] text-base text-[#F3F4F6] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#FF6A2B]"
+              />
+              <input
+                type="text"
+                required
+                maxLength={1200}
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Share tactical thoughts or match feedback..."
+                className="sm:col-span-2 min-h-[44px] px-3.5 rounded-xl bg-[#0B0E14] border border-[#232A38] text-base text-[#F3F4F6] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#FF6A2B]"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-[#9CA3AF]">{commentStatus}</span>
+              <button
+                type="submit"
+                disabled={submittingComment}
+                className="min-h-[44px] px-5 rounded-xl bg-[#FF6A2B] hover:bg-[#ff7d47] text-white text-sm font-semibold disabled:opacity-60"
+              >
+                {submittingComment ? 'Posting...' : 'Post Comment'}
+              </button>
+            </div>
+          </form>
+
+          {/* Comments List */}
+          {comments.length > 0 && (
+            <div className="space-y-3">
+              {comments.map((cm) => (
+                <div key={cm.id} className="p-4 rounded-2xl bg-[#151A23]/80 border border-[#232A38]">
+                  <div className="flex items-center justify-between text-xs text-[#9CA3AF] mb-1.5">
+                    <span className="font-semibold text-[#F3F4F6]">{cm.author_name}</span>
+                    <span>{formatRelativeTime(cm.created_at)}</span>
+                  </div>
+                  <p className="text-sm text-[#D1D5DB] leading-relaxed">{cm.content}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* Tags List */}
         {keywords.length > 0 && (
           <div className="mt-10 pt-6 border-t border-[#232A38]">
@@ -296,7 +480,7 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
           <div className="flex items-center justify-between">
             <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F3F4F6] flex items-center gap-2.5">
               <span className="w-1.5 h-6 rounded-full bg-[#10B981]" />
-              More in Gaming
+              More on Pitchside
             </h2>
             <button
               type="button"
@@ -317,6 +501,13 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
             ))}
           </div>
         </section>
+      )}
+      {showShareModal && (
+        <ShareModal
+          article={{ ...article, shares_count: sharesCount }}
+          onClose={() => setShowShareModal(false)}
+          onShared={(_, nextShares) => setSharesCount(nextShares)}
+        />
       )}
     </div>
   );

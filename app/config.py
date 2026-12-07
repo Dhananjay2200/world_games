@@ -15,7 +15,8 @@ class Settings(BaseSettings):
     APP_ENV: Literal["development", "testing", "production"] = "development"
     DEBUG: bool = True
     HOST: str = "127.0.0.1"
-    PORT: int = 8001
+    PORT: int = 8086
+    SITE_URL: str = "https://worldgame.in"
 
     @field_validator("DEBUG", mode="before")
     @classmethod

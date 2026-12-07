@@ -1,29 +1,34 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Gamepad2, ArrowLeft, Zap, Shield } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Shield } from 'lucide-react';
 import {
   fetchFeed,
   fetchArticleBySlug,
   fetchTaxonomy,
   fetchSystemStats,
+  likeArticle,
+  unlikeArticle,
+  trackVisit,
 } from './services/api';
-import BreakingTicker from './components/BreakingTicker';
-import Navbar from './components/Navbar';
-import HeroSplit from './components/HeroSplit';
-import NewsGrid from './components/NewsGrid';
+import { SAMPLE_STORIES } from './data/pitchsideData';
+import Navbar from './components/pitchside/Navbar';
+import Hero from './components/pitchside/Hero';
+import CategoryFilterBar from './components/pitchside/CategoryFilterBar';
+import TopStories from './components/pitchside/TopStories';
+import CatalogGrid from './components/pitchside/CatalogGrid';
+import NewsletterFooter from './components/pitchside/NewsletterFooter';
+import ShareModal from './components/pitchside/ShareModal';
 import ArticleDetail from './components/ArticleDetail';
 import AdminPortal from './components/AdminPortal';
-import {
-  HomeSkeleton,
-  ArticleDetailSkeleton,
-  EmptyFilterState,
-  ApiErrorState,
-} from './components/Skeletons';
+import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
 import { shortenCategory } from './utils/formatters';
 
 function parseRoute(pathname) {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/admin' || clean.startsWith('/admin/')) {
     return { view: 'admin', slug: null };
+  }
+  if (clean === '/catalog' || clean.startsWith('/catalog/')) {
+    return { view: 'catalog', slug: null };
   }
   if (clean.startsWith('/article/')) {
     const slug = decodeURIComponent(clean.replace('/article/', ''));
@@ -32,40 +37,88 @@ function parseRoute(pathname) {
   return { view: 'home', slug: null };
 }
 
+function getSessionId() {
+  let sid = sessionStorage.getItem('wg_session_id');
+  if (!sid) {
+    sid = `wg_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
+    sessionStorage.setItem('wg_session_id', sid);
+  }
+  return sid;
+}
+
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
 
-  // Public Feed & Taxonomy State
-  const [articles, setArticles] = useState([]);
-  const [tickerArticles, setTickerArticles] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
+  // Locked night-match dark theme
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    localStorage.setItem('pitchside_theme', 'dark');
+  }, []);
+
+  // Taxonomy & Filters (Playbooks & Game News only)
   const [categories, setCategories] = useState([]);
   const [regions, setRegions] = useState([]);
-
-  // Filters
+  const [selectedType, setSelectedType] = useState('All'); // All | PLAYBOOK | NEWS
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedRegion, setSelectedRegion] = useState('All');
-  const [selectedType, setSelectedType] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
 
-  // Loading & Error States
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  // Live Feed State
+  const [articles, setArticles] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  // Article Detail State
+  // Article Detail & Admin Stats
   const [activeArticle, setActiveArticle] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
-
-  // Admin Stats (only actively fetched when on /admin)
   const [stats, setStats] = useState(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const [shareTarget, setShareTarget] = useState(null);
+  const [likedMap, setLikedMap] = useState(() => {
+    const map = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('wg_liked_') && localStorage.getItem(k) === '1') {
+        map[k.replace('wg_liked_', '')] = true;
+      }
+    }
+    return map;
+  });
+  const catalogRef = useRef(null);
 
-  // Sync browser Back / Forward navigation
+  const handleToggleLike = async (art) => {
+    if (!art?.id) return;
+    const isLiked = Boolean(likedMap[art.id]);
+    try {
+      const res = isLiked ? await unlikeArticle(art.id) : await likeArticle(art.id);
+      const nextLikes = res?.likes_count ?? (isLiked ? Math.max(0, (art.likes_count ?? 0) - 1) : (art.likes_count ?? 0) + 1);
+      setLikedMap((prev) => {
+        const next = { ...prev, [art.id]: !isLiked };
+        if (isLiked) localStorage.removeItem(`wg_liked_${art.id}`);
+        else localStorage.setItem(`wg_liked_${art.id}`, '1');
+        return next;
+      });
+      setArticles((prev) => prev.map((a) => (a.id === art.id ? { ...a, likes_count: nextLikes } : a)));
+    } catch {
+      // ignore transient errors
+    }
+  };
+
+  const handleSharedUpdate = (articleId, nextShares) => {
+    setArticles((prev) => prev.map((a) => (a.id === articleId ? { ...a, shares_count: nextShares } : a)));
+  };
+
   useEffect(() => {
-    const onPopState = () => {
-      setRoute(parseRoute(window.location.pathname));
-    };
+    const onScroll = () => setShowScrollTop((window.scrollY || 0) > 360);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setRoute(parseRoute(window.location.pathname));
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -78,142 +131,89 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  // Load Taxonomy & Ticker Headlines once on mount
+  // Load Categories, Regions & Overview Stats
   useEffect(() => {
-    let active = true;
-    async function initMeta() {
-      try {
-        const [tax, tickerData] = await Promise.all([
-          fetchTaxonomy().catch(() => null),
-          fetchFeed({ limit: 5 }).catch(() => null),
-        ]);
-        if (!active) return;
-        if (tax) {
-          setCategories(tax.categories || []);
-          setRegions(tax.regions || []);
-        }
-        if (tickerData?.articles) {
-          setTickerArticles(tickerData.articles);
-        }
-      } catch {
-        // Non-fatal metadata fetch
-      }
-    }
-    initMeta();
-    return () => {
-      active = false;
-    };
+    fetchTaxonomy()
+      .then((tax) => {
+        if (tax?.categories) setCategories(tax.categories);
+        if (tax?.regions) setRegions(tax.regions);
+      })
+      .catch(() => {});
+
+    fetchSystemStats()
+      .then((st) => setStats(st))
+      .catch(() => {});
   }, []);
 
-  // Load Public Feed whenever filters change (supports silent background updates)
-  const loadFeed = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) {
-      setLoading(true);
-      setError('');
-    }
+  // Load Playbooks & Game News Feed
+  const loadFeed = useCallback(async ({ offset = 0, append = false } = {}) => {
+    if (append) setLoadingMore(true);
+    else setFeedLoading(true);
+
     try {
-      const data = await fetchFeed({
+      const res = await fetchFeed({
         category: selectedCategory,
         region: selectedRegion,
         articleType: selectedType,
         search: appliedSearch,
-        limit: 60,
-        offset: 0,
+        limit: 30,
+        offset,
       });
-      setArticles(data.articles || []);
-      setTotalCount(data.total || 0);
-    } catch (err) {
-      if (!silent) {
-        setError(err.message || 'Failed to load articles from backend.');
+      const list = Array.isArray(res?.articles) ? res.articles : [];
+      setTotalCount(res?.total ?? list.length);
+      setArticles((prev) => (append ? [...prev, ...list] : list));
+    } catch {
+      if (!append) {
+        // Fallback to sample stories only if backend is unreachable
+        const fallback = SAMPLE_STORIES.map((s) => ({
+          ...s,
+          article_type: 'NEWS',
+          category: s.sport || s.category,
+          primary_image_url: s.image,
+          origin_country: 'Global',
+        }));
+        setArticles(fallback);
+        setTotalCount(fallback.length);
       }
     } finally {
-      if (!silent) {
-        setLoading(false);
-      }
+      setFeedLoading(false);
+      setLoadingMore(false);
     }
   }, [selectedCategory, selectedRegion, selectedType, appliedSearch]);
 
-  const refreshTicker = useCallback(async () => {
-    try {
-      const tickerData = await fetchFeed({ limit: 5 });
-      if (tickerData?.articles) {
-        setTickerArticles(tickerData.articles);
-      }
-    } catch {
-      // Ignore silent ticker sync failures
-    }
-  }, []);
-
   useEffect(() => {
-    if (route.view === 'home') {
-      loadFeed({ silent: false });
+    if (route.view === 'home' || route.view === 'catalog') {
+      loadFeed({ offset: 0, append: false });
     }
   }, [route.view, loadFeed]);
 
-  // Live Auto-Refresh on Public Site when new articles are published in background or another tab
-  const lastPublicStatsSig = useRef(null);
-
+  // Track visit + 30s heartbeat for Traffic & AI Analytics
   useEffect(() => {
     if (route.view === 'admin') return;
-
-    const syncPublicUpdates = async () => {
-      try {
-        const s = await fetchSystemStats();
-        const sig = `${s?.total_articles ?? 0}:${s?.total_playbooks ?? 0}:${s?.total_news ?? 0}`;
-        if (lastPublicStatsSig.current === null) {
-          lastPublicStatsSig.current = sig;
-          return;
-        }
-        if (lastPublicStatsSig.current !== sig) {
-          lastPublicStatsSig.current = sig;
-          refreshTicker();
-          if (route.view === 'home') {
-            loadFeed({ silent: true });
-          }
-        }
-      } catch {
-        // Silent polling failure
-      }
+    const sessionId = getSessionId();
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const sendTrack = (isHeartbeat) => {
+      trackVisit({
+        path: window.location.pathname + window.location.search,
+        referrer: document.referrer || '',
+        article_slug: route.slug || null,
+        timezone: tz,
+        session_id: sessionId,
+        is_heartbeat: isHeartbeat,
+      });
     };
+    sendTrack(false);
+    const hb = setInterval(() => {
+      if (document.visibilityState === 'visible') sendTrack(true);
+    }, 30000);
+    return () => clearInterval(hb);
+  }, [route.view, route.slug]);
 
-    syncPublicUpdates();
-    const pollId = setInterval(syncPublicUpdates, 8000);
-
-    let channel = null;
-    if (typeof BroadcastChannel !== 'undefined') {
-      channel = new BroadcastChannel('worldgames_updates');
-      channel.onmessage = (event) => {
-        if (event?.data?.type === 'ARTICLES_UPDATED') {
-          refreshTicker();
-          if (route.view === 'home') {
-            loadFeed({ silent: true });
-          }
-        }
-      };
-    }
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncPublicUpdates();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    return () => {
-      clearInterval(pollId);
-      if (channel) channel.close();
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [route.view, loadFeed, refreshTicker]);
-
-  // Load Article Detail by slug when on /article/:slug
+  // Article Detail loader
   const loadArticleDetail = useCallback(
     async (slug) => {
       if (!slug) return;
-      const cached =
-        articles.find((a) => a.slug === slug) ||
-        tickerArticles.find((a) => a.slug === slug);
-
+      const cached = articles.find((a) => a.slug === slug);
       if (cached && cached.content) {
         setActiveArticle(cached);
         setDetailError('');
@@ -224,16 +224,29 @@ export default function App() {
       setDetailLoading(true);
       setDetailError('');
       try {
-        const fullArticle = await fetchArticleBySlug(slug);
-        setActiveArticle(fullArticle);
+        const full = await fetchArticleBySlug(slug);
+        setActiveArticle(full);
       } catch (err) {
-        setDetailError(err.message || 'Article not found.');
-        setActiveArticle(null);
+        const sampleMatch = SAMPLE_STORIES.find((s) => s.slug === slug);
+        if (sampleMatch) {
+          setActiveArticle({
+            ...sampleMatch,
+            content: `## ${sampleMatch.title}\n\n${sampleMatch.summary}`,
+            origin_country: 'Global',
+            origin_region: sampleMatch.sport,
+            article_type: 'NEWS',
+            score: 9.2,
+            image_url: sampleMatch.image,
+          });
+        } else {
+          setDetailError(err.message || 'Story could not be loaded.');
+          setActiveArticle(null);
+        }
       } finally {
         setDetailLoading(false);
       }
     },
-    [articles, tickerArticles]
+    [articles]
   );
 
   useEffect(() => {
@@ -242,13 +255,12 @@ export default function App() {
     }
   }, [route.view, route.slug, loadArticleDetail]);
 
-  // Load System Stats only when accessing /admin directly
   const loadStats = useCallback(async () => {
     try {
       const data = await fetchSystemStats();
       setStats(data);
     } catch {
-      // Admin portal handles connection state gracefully
+      // handled inside AdminPortal
     }
   }, []);
 
@@ -260,34 +272,21 @@ export default function App() {
     }
   }, [route.view, loadStats]);
 
-  // Handlers
-  const openArticle = (article) => {
-    if (!article?.slug) return;
-    setActiveArticle(article);
-    navigate(`/article/${encodeURIComponent(article.slug)}`);
+  const openStory = (story) => {
+    if (!story?.slug) return;
+    navigate(`/article/${encodeURIComponent(story.slug)}`);
   };
 
-  const resetFilters = () => {
+  const resetAllFilters = () => {
+    setSelectedType('All');
     setSelectedCategory('All');
     setSelectedRegion('All');
-    setSelectedType('All');
     setSearchQuery('');
     setAppliedSearch('');
-    if (route.view !== 'home') {
-      navigate('/');
-    }
+    navigate('/');
   };
 
-  const handleSearchSubmit = (e, overrideQuery) => {
-    if (e) e.preventDefault();
-    const nextSearch = overrideQuery !== undefined ? overrideQuery : searchQuery;
-    setAppliedSearch(nextSearch.trim());
-    if (route.view !== 'home') {
-      navigate('/');
-    }
-  };
-
-  // Hidden /admin Portal Route (accessible strictly via /admin URL, zero links in public UI)
+  // Admin Console Route
   if (route.view === 'admin') {
     return (
       <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col">
@@ -299,19 +298,19 @@ export default function App() {
               </div>
               <div>
                 <span className="font-display font-bold text-base text-[#F3F4F6]">
-                  World Games · Admin Console
+                  World Games · worldgame.in Admin
                 </span>
-                <p className="text-[11px] text-[#9CA3AF]">Editorial & Autonomous Pipeline Desk</p>
+                <p className="text-[11px] text-[#9CA3AF]">Editorial, Comments & AI Traffic Desk</p>
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#151A23] border border-[#232A38] text-xs font-display font-semibold text-[#F3F4F6] hover:border-[#10B981]/60 transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#151A23] border border-[#232A38] text-xs font-display font-semibold text-[#F3F4F6] hover:border-[#10B981]/60 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-[#10B981]" />
-              Back to Public Site
+              Back to World Games
             </button>
           </div>
         </header>
@@ -324,115 +323,166 @@ export default function App() {
   }
 
   const isFiltered =
+    selectedType !== 'All' ||
     selectedCategory !== 'All' ||
     selectedRegion !== 'All' ||
-    selectedType !== 'All' ||
     Boolean(appliedSearch);
 
-  const gridArticles = isFiltered
-    ? articles
-    : articles.length > 7
-    ? articles.slice(7)
-    : articles;
+  const featuredArticle = articles[0] || null;
+  const homeGridArticles = !isFiltered && articles.length > 4 ? articles.slice(4, 16) : articles.slice(0, 12);
+  const playbookCount =
+    stats?.published_playbooks ??
+    articles.filter((a) => a.article_type !== 'NEWS').length;
+  const newsCount =
+    stats?.published_news ??
+    articles.filter((a) => a.article_type === 'NEWS').length;
 
-  const gridHeading = isFiltered
+  const catalogHeading = isFiltered
     ? [
-        selectedType === 'NEWS' ? 'Breaking News' : null,
+        selectedType === 'PLAYBOOK' ? 'Game Playbooks' : selectedType === 'NEWS' ? 'Breaking Game News' : null,
         selectedCategory !== 'All' ? shortenCategory(selectedCategory) : null,
         selectedRegion !== 'All' ? selectedRegion : null,
         appliedSearch ? `"${appliedSearch}"` : null,
       ]
         .filter(Boolean)
         .join(' · ')
-    : 'More Dispatches & Guides';
+    : 'All Playbooks & Game News';
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col">
-      {/* 1. Top Breaking / Trending Ticker */}
-      <BreakingTicker articles={tickerArticles} onSelectArticle={openArticle} />
-
-      {/* 2. Sticky Glassmorphic Navbar & Platform/Genre Filter Pills */}
+    <div className="min-h-screen flex flex-col">
       <Navbar
-        onGoHome={resetFilters}
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        onSearchSubmit={handleSearchSubmit}
-        categories={categories}
-        regions={regions}
-        selectedCategory={selectedCategory}
-        onSelectCategory={(cat) => {
-          setSelectedCategory(cat);
-          if (route.view !== 'home') navigate('/');
-        }}
-        selectedRegion={selectedRegion}
-        onSelectRegion={(reg) => {
-          setSelectedRegion(reg);
-          if (route.view !== 'home') navigate('/');
-        }}
         selectedType={selectedType}
         onSelectType={(tp) => {
           setSelectedType(tp);
           if (route.view !== 'home') navigate('/');
         }}
-        totalCount={totalCount}
+        searchQuery={searchQuery}
+        setSearchQuery={setSearchQuery}
+        onSearchSubmit={() => {
+          setAppliedSearch(searchQuery.trim());
+          if (route.view !== 'home') navigate('/');
+          catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+        }}
+        onGoHome={resetAllFilters}
       />
 
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-14">
-        {route.view === 'article' ? (
-          detailLoading ? (
+      {route.view === 'article' ? (
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-20">
+          {detailLoading ? (
             <ArticleDetailSkeleton />
           ) : detailError ? (
-            <ApiErrorState
-              message={detailError}
-              onRetry={() => loadArticleDetail(route.slug)}
-            />
+            <ApiErrorState message={detailError} onRetry={() => loadArticleDetail(route.slug)} />
           ) : (
             <ArticleDetail
               article={activeArticle}
               onBack={() => navigate('/')}
-              onSelectArticle={openArticle}
+              onSelectArticle={openStory}
             />
-          )
-        ) : loading ? (
-          <HomeSkeleton />
-        ) : error ? (
-          <ApiErrorState message={error} onRetry={loadFeed} />
-        ) : articles.length === 0 ? (
-          <EmptyFilterState onReset={resetFilters} />
-        ) : (
-          <div className="space-y-12">
-            {/* 3. Split Hero Layout (70% Featured 16:9 / 30% Latest Wire) when unfiltered */}
-            {!isFiltered && (
-              <HeroSplit articles={articles} onSelectArticle={openArticle} />
-            )}
+          )}
+        </main>
+      ) : route.view === 'catalog' ? (
+        <main className="flex-1 pt-24 pb-16">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl pitch-glass text-sm font-semibold hover:border-[#FF6A2B] transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 text-[#FF6A2B]" />
+              <span>Back to Home</span>
+            </button>
+          </div>
 
-            {/* 4. 3-Column Responsive News & Guides Grid */}
-            <NewsGrid
-              articles={gridArticles}
-              onSelectArticle={openArticle}
-              heading={gridHeading}
+          <CategoryFilterBar
+            categories={categories}
+            regions={regions}
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            selectedRegion={selectedRegion}
+            onSelectRegion={setSelectedRegion}
+          />
+
+          <CatalogGrid
+            articles={articles}
+            totalCount={totalCount}
+            loading={feedLoading || loadingMore}
+            hasMore={articles.length < totalCount}
+            onLoadMore={() => loadFeed({ offset: articles.length, append: true })}
+            onSelectArticle={openStory}
+            onToggleLike={handleToggleLike}
+            onOpenShare={(art) => setShareTarget(art)}
+            likedMap={likedMap}
+            heading={catalogHeading}
+          />
+        </main>
+      ) : (
+        <main className="flex-1">
+          <Hero
+            featuredArticle={featuredArticle}
+            totalCount={stats?.published_count ?? totalCount}
+            playbookCount={playbookCount}
+            newsCount={newsCount}
+            onOpenFeatured={openStory}
+            onBrowseAll={() => navigate('/catalog')}
+          />
+
+          <CategoryFilterBar
+            categories={categories}
+            regions={regions}
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            selectedRegion={selectedRegion}
+            onSelectRegion={setSelectedRegion}
+          />
+
+          {!isFiltered && articles.length > 0 && (
+            <TopStories
+              stories={articles.slice(0, 4)}
+              onSelectStory={openStory}
+              onToggleLike={handleToggleLike}
+              onOpenShare={(art) => setShareTarget(art)}
+              likedMap={likedMap}
+            />
+          )}
+
+          <div ref={catalogRef}>
+            <CatalogGrid
+              articles={homeGridArticles}
+              totalCount={totalCount}
+              loading={feedLoading}
+              hasMore={totalCount > homeGridArticles.length}
+              onViewMore={totalCount > 4 ? () => navigate('/catalog') : undefined}
+              onSelectArticle={openStory}
+              onToggleLike={handleToggleLike}
+              onOpenShare={(art) => setShareTarget(art)}
+              likedMap={likedMap}
+              heading={catalogHeading}
             />
           </div>
-        )}
-      </main>
+        </main>
+      )}
 
-      {/* Clean Public Footer (Zero Admin Links) */}
-      <footer className="border-t border-[#232A38] bg-[#0B0E14] py-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#9CA3AF]">
-          <div className="flex items-center gap-2.5">
-            <Gamepad2 className="w-4 h-4 text-[#7C3AED]" />
-            <span className="font-display font-bold text-[#F3F4F6]">World Games</span>
-            <span>— Global Gaming, Esports & Competitive Play</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-[#10B981]">
-              <Zap className="w-3.5 h-3.5" />
-              Live Sports Feed
-            </span>
-          </div>
-        </div>
-      </footer>
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Scroll back to top"
+          title="Back to top"
+          className="fixed bottom-20 md:bottom-6 right-5 z-40 w-11 h-11 rounded-full bg-[#FF6A2B] hover:bg-[#ff7d47] text-white shadow-lg flex items-center justify-center transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <ArrowUp className="w-5 h-5" />
+        </button>
+      )}
+
+      <NewsletterFooter onGoHome={resetAllFilters} />
+
+      {shareTarget && (
+        <ShareModal
+          article={shareTarget}
+          onClose={() => setShareTarget(null)}
+          onShared={handleSharedUpdate}
+        />
+      )}
     </div>
   );
 }
