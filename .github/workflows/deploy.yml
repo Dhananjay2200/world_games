@@ -73,8 +73,7 @@ jobs:
           echo "[*] Deploying in $APP_DIR (service: $SERVICE_NAME)..."
           cd "$APP_DIR"
           git fetch origin main
-          git checkout main
-          git checkout -- frontend/package-lock.json || true
-          git pull --ff-only origin main
+          git checkout -B main origin/main
+          git reset --hard origin/main
           bash deploy.sh "$SERVICE_NAME"
           REMOTE_SCRIPT
