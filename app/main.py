@@ -263,6 +263,7 @@ if os.path.exists(dist_dir) and os.path.exists(assets_dir):
 
     @app.get("/", tags=["Frontend"])
     @app.get("/app", tags=["Frontend"])
+    @app.get("/catalog", tags=["Frontend"])
     @app.get("/admin", tags=["Frontend"])
     @app.get("/article/{slug}", tags=["Frontend"])
     @app.get("/app/{full_path:path}", tags=["Frontend"])
