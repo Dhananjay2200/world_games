@@ -67,6 +67,11 @@ class HighConcurrencyCache:
             json_bytes = b""
         etag = self.compute_etag(value)
         with self._lock:
+            if len(self._cache) >= 1500 and key not in self._cache:
+                oldest_key = next(iter(self._cache))
+                self._cache.pop(oldest_key, None)
+                self._json_cache.pop(oldest_key, None)
+                self._etags.pop(oldest_key, None)
             self._cache[key] = value
             if json_bytes:
                 self._json_cache[key] = json_bytes

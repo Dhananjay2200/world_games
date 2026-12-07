@@ -6,6 +6,7 @@ High-throughput, GZip-compressed, static SPA-ready platform built for 1M+ concur
 import os
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -87,18 +88,25 @@ async def track_ai_crawler_fetches(request: Request, call_next):
             ua = request.headers.get("user-agent", "")
             _, stype = classify_traffic_source(user_agent=ua, path=path)
             if stype in ("ai_crawler", "search_crawler"):
-                db = SessionLocal()
-                try:
-                    record_traffic_event(
-                        db=db,
-                        path=path,
-                        referrer=request.headers.get("referer", ""),
-                        user_agent=ua,
-                        device_name=detect_device_name(ua),
-                        location=detect_location(request),
-                    )
-                finally:
-                    db.close()
+                ref = request.headers.get("referer", "")
+                dev = detect_device_name(ua)
+                loc = detect_location(request)
+
+                def _log_bot():
+                    db = SessionLocal()
+                    try:
+                        record_traffic_event(
+                            db=db,
+                            path=path,
+                            referrer=ref,
+                            user_agent=ua,
+                            device_name=dev,
+                            location=loc,
+                        )
+                    finally:
+                        db.close()
+
+                await run_in_threadpool(_log_bot)
     except Exception:
         pass
     return response
