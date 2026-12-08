@@ -12,7 +12,6 @@ import {
 import { SAMPLE_STORIES } from './data/pitchsideData';
 import Navbar from './components/pitchside/Navbar';
 import Hero from './components/pitchside/Hero';
-import CategoryFilterBar from './components/pitchside/CategoryFilterBar';
 import CatalogGrid from './components/pitchside/CatalogGrid';
 import NewsletterFooter from './components/pitchside/NewsletterFooter';
 import ShareModal from './components/pitchside/ShareModal';
@@ -355,6 +354,18 @@ export default function App() {
           setSelectedType(tp);
           if (route.view !== 'home') navigate('/');
         }}
+        categories={categories}
+        regions={regions}
+        selectedCategory={selectedCategory}
+        onSelectCategory={(cat) => {
+          setSelectedCategory(cat);
+          if (route.view !== 'home') navigate('/');
+        }}
+        selectedRegion={selectedRegion}
+        onSelectRegion={(reg) => {
+          setSelectedRegion(reg);
+          if (route.view !== 'home') navigate('/');
+        }}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         onSearchSubmit={() => {
@@ -392,15 +403,6 @@ export default function App() {
             </button>
           </div>
 
-          <CategoryFilterBar
-            categories={categories}
-            regions={regions}
-            selectedCategory={selectedCategory}
-            onSelectCategory={setSelectedCategory}
-            selectedRegion={selectedRegion}
-            onSelectRegion={setSelectedRegion}
-          />
-
           <CatalogGrid
             articles={articles}
             totalCount={totalCount}
@@ -424,15 +426,6 @@ export default function App() {
             categoriesCount={categories.length || 12}
             onOpenFeatured={openStory}
             onBrowseAll={() => navigate('/catalog')}
-          />
-
-          <CategoryFilterBar
-            categories={categories}
-            regions={regions}
-            selectedCategory={selectedCategory}
-            onSelectCategory={setSelectedCategory}
-            selectedRegion={selectedRegion}
-            onSelectRegion={setSelectedRegion}
           />
 
           <div ref={catalogRef}>

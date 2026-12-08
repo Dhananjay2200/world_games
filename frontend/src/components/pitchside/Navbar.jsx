@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Search, X } from 'lucide-react';
+import { Globe2, Layers, Search, X } from 'lucide-react';
+import { shortenCategory } from '../../utils/formatters';
 
 const TYPE_TABS = [
   { id: 'All', label: 'All Games' },
@@ -11,6 +12,12 @@ const TYPE_TABS = [
 export default function Navbar({
   selectedType,
   onSelectType,
+  categories = [],
+  regions = [],
+  selectedCategory = 'All',
+  onSelectCategory,
+  selectedRegion = 'All',
+  onSelectRegion,
   searchQuery,
   setSearchQuery,
   onSearchSubmit,
@@ -34,10 +41,10 @@ export default function Navbar({
   return (
     <>
       {/* Sticky Solid-Glass Top Navbar */}
-      <header className="sticky top-0 left-0 right-0 z-40 w-full bg-[#0d122c]/95 backdrop-blur-xl border-b border-[var(--glass-border)] shadow-lg">
+      <header className="sticky top-0 left-0 right-0 z-40 w-full bg-[#090d1f]/95 backdrop-blur-xl border-b border-[var(--glass-border)] shadow-lg">
         <div
-          className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 transition-[padding] duration-200 flex items-center justify-between gap-3 ${
-            scrolled ? 'py-2.5' : 'py-3.5'
+          className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 transition-[padding] duration-200 flex flex-wrap items-center justify-between gap-2.5 ${
+            scrolled ? 'py-2.5' : 'py-3'
           }`}
         >
           {/* Brand */}
@@ -65,7 +72,7 @@ export default function Navbar({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelectType(tab.id)}
-                  className={`relative min-h-[44px] px-4 rounded-lg text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B] ${
+                  className={`relative min-h-[40px] px-3.5 rounded-lg text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B] ${
                     active ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -82,8 +89,57 @@ export default function Navbar({
             })}
           </nav>
 
-          {/* Search Control */}
+          {/* Category Dropdown, Region Dropdown & Search */}
           <div className="flex items-center gap-2">
+            {/* Category Dropdown (Desktop) */}
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)]">
+              <Layers className="w-3.5 h-3.5 text-[#FF6A2B] shrink-0" aria-hidden="true" />
+              <label htmlFor="nav-category-select" className="sr-only">
+                Filter by category
+              </label>
+              <select
+                id="nav-category-select"
+                value={selectedCategory}
+                onChange={(e) => onSelectCategory?.(e.target.value)}
+                className="min-h-[42px] max-w-[165px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+              >
+                <option value="All" className="bg-[#090d1f] text-white">
+                  All Categories
+                </option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat} className="bg-[#090d1f] text-white">
+                    {shortenCategory(cat)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Region Dropdown (Desktop) */}
+            {regions.length > 0 && (
+              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)]">
+                <Globe2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" aria-hidden="true" />
+                <label htmlFor="nav-region-select" className="sr-only">
+                  Filter by region
+                </label>
+                <select
+                  id="nav-region-select"
+                  value={selectedRegion}
+                  onChange={(e) => onSelectRegion?.(e.target.value)}
+                  className="min-h-[42px] max-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+                >
+                  <option value="All" className="bg-[#090d1f] text-white">
+                    All Regions
+                  </option>
+                  {regions.map((reg) => (
+                    <option key={reg} value={reg} className="bg-[#090d1f] text-white">
+                      {reg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Search */}
             {searchOpen ? (
               <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
                 <label htmlFor="pitchside-search" className="sr-only">
@@ -96,7 +152,7 @@ export default function Navbar({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search games & news..."
                   autoFocus
-                  className="min-h-[44px] w-40 sm:w-56 px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6A2B]"
+                  className="min-h-[44px] w-40 sm:w-48 px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6A2B]"
                 />
                 <button
                   type="button"
@@ -119,6 +175,43 @@ export default function Navbar({
               >
                 <Search className="w-4 h-4" />
               </button>
+            )}
+          </div>
+
+          {/* Mobile / Tablet Compact Dropdowns Row */}
+          <div className="w-full flex lg:hidden items-center gap-2 pb-1">
+            <select
+              aria-label="Filter by category"
+              value={selectedCategory}
+              onChange={(e) => onSelectCategory?.(e.target.value)}
+              className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] focus:outline-none"
+            >
+              <option value="All" className="bg-[#090d1f] text-white">
+                All Categories
+              </option>
+              {categories.map((cat) => (
+                <option key={cat} value={cat} className="bg-[#090d1f] text-white">
+                  {shortenCategory(cat)}
+                </option>
+              ))}
+            </select>
+
+            {regions.length > 0 && (
+              <select
+                aria-label="Filter by region"
+                value={selectedRegion}
+                onChange={(e) => onSelectRegion?.(e.target.value)}
+                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] focus:outline-none"
+              >
+                <option value="All" className="bg-[#090d1f] text-white">
+                  All Regions
+                </option>
+                {regions.map((reg) => (
+                  <option key={reg} value={reg} className="bg-[#090d1f] text-white">
+                    {reg}
+                  </option>
+                ))}
+              </select>
             )}
           </div>
         </div>
