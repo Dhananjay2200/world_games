@@ -57,11 +57,12 @@ export default function CatalogGrid({
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {articles.map((art) => {
+            {articles.map((art, idx) => {
               const isNews = art.article_type === 'NEWS';
               const dateStr = art.published_at || art.created_at;
               const isLiked = Boolean(likedMap[art.id]);
               const catTheme = getCategoryTheme(art.category || art.sport);
+              const isLead = idx === 0 && articles.length >= 4;
               return (
                 <article
                   key={art.id || art.slug}
@@ -69,14 +70,16 @@ export default function CatalogGrid({
                     backgroundImage: catTheme.cardBg,
                     borderColor: catTheme.border,
                   }}
-                  className="group pitch-glass rounded-3xl overflow-hidden flex flex-col justify-between transition-colors"
+                  className={`group pitch-glass pitch-card-hover rounded-3xl overflow-hidden flex flex-col justify-between transition-colors ${
+                    isLead ? 'md:col-span-2 lg:col-span-2' : ''
+                  }`}
                 >
                   <button
                     type="button"
                     onClick={() => onSelectArticle?.(art)}
                     className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B]"
                   >
-                    <div className="relative aspect-video w-full overflow-hidden">
+                    <div className={`relative w-full overflow-hidden ${isLead ? 'aspect-video md:aspect-[21/9]' : 'aspect-video'}`}>
                       <SmartStoryImage
                         src={art.primary_image_url || art.image_url || art.image}
                         alt={art.title}

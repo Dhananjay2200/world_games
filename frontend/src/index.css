@@ -6,55 +6,31 @@
 }
 
 /* ==========================================================================
-   Pitchside — Night-Match Spatial Design Tokens (worldgame.in)
+   World Games — Obsidian Arena Spatial Design System (Dark-Only)
    ========================================================================== */
 :root,
 [data-theme="dark"] {
-  --bg-base: #12183a;
-  --bg-canvas: radial-gradient(circle at 22% 10%, rgba(30, 91, 58, 0.34) 0%, transparent 48%),
-    radial-gradient(circle at 82% 16%, rgba(190, 220, 255, 0.14) 0%, transparent 42%),
-    linear-gradient(170deg, #0d122c 0%, #12183a 55%, #0c1428 100%);
-  --text-primary: #f4f7fb;
-  --text-secondary: rgba(244, 247, 251, 0.8);
-  --text-muted: rgba(244, 247, 251, 0.62);
+  --bg-base: #090d1f;
+  --bg-canvas: radial-gradient(ellipse 80% 45% at 15% 0%, rgba(16, 185, 129, 0.22) 0%, transparent 60%),
+    radial-gradient(ellipse 70% 42% at 88% 8%, rgba(255, 106, 43, 0.16) 0%, transparent 58%),
+    linear-gradient(175deg, #070a18 0%, #090d1f 52%, #0c1229 100%);
+  --text-primary: #f5f7fc;
+  --text-secondary: rgba(245, 247, 252, 0.82);
+  --text-muted: rgba(245, 247, 252, 0.62);
 
-  --turf-green: #1e5b3a;
+  --turf-green: #10b981;
   --signal-orange: #ff6a2b;
 
-  --glass-bg: rgba(190, 220, 255, 0.12);
-  --glass-bg-elevated: rgba(190, 220, 255, 0.18);
-  --glass-border: rgba(244, 247, 251, 0.2);
-  --glass-top-edge: rgba(244, 247, 251, 0.38);
-  --glass-shadow: 0 24px 48px -14px rgba(6, 10, 28, 0.72), 0 8px 20px -8px rgba(30, 91, 58, 0.35);
+  --glass-bg: rgba(17, 24, 51, 0.66);
+  --glass-bg-elevated: rgba(25, 36, 74, 0.82);
+  --glass-border: rgba(245, 247, 252, 0.16);
+  --glass-top-edge: rgba(245, 247, 252, 0.34);
+  --glass-shadow: 0 24px 54px -16px rgba(3, 6, 18, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 
-  --zebra-row: rgba(190, 220, 255, 0.06);
-  --chalk-stroke: rgba(244, 247, 251, 0.16);
-  --input-bg: rgba(10, 15, 38, 0.62);
-  --divider: rgba(244, 247, 251, 0.14);
-}
-
-[data-theme="light"] {
-  --bg-base: #e3ecf7;
-  --bg-canvas: radial-gradient(circle at 18% 10%, rgba(30, 91, 58, 0.14) 0%, transparent 45%),
-    radial-gradient(circle at 80% 18%, rgba(255, 106, 43, 0.08) 0%, transparent 40%),
-    linear-gradient(170deg, #edf3fb 0%, #dce8f6 55%, #cfdef0 100%);
-  --text-primary: #101633;
-  --text-secondary: rgba(16, 22, 51, 0.8);
-  --text-muted: rgba(16, 22, 51, 0.64);
-
-  --turf-green: #1e5b3a;
-  --signal-orange: #ff6a2b;
-
-  --glass-bg: rgba(255, 255, 255, 0.68);
-  --glass-bg-elevated: rgba(255, 255, 255, 0.84);
-  --glass-border: rgba(18, 24, 58, 0.14);
-  --glass-top-edge: rgba(255, 255, 255, 0.95);
-  --glass-shadow: 0 20px 40px -14px rgba(18, 24, 58, 0.18), 0 6px 16px -6px rgba(30, 91, 58, 0.12);
-
-  --zebra-row: rgba(18, 24, 58, 0.04);
-  --chalk-stroke: rgba(18, 24, 58, 0.13);
-  --input-bg: rgba(255, 255, 255, 0.78);
-  --divider: rgba(18, 24, 58, 0.12);
+  --zebra-row: rgba(245, 247, 252, 0.05);
+  --chalk-stroke: rgba(245, 247, 252, 0.15);
+  --input-bg: rgba(7, 10, 24, 0.72);
+  --divider: rgba(245, 247, 252, 0.12);
 }
 
 html,

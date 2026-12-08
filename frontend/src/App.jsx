@@ -421,6 +421,7 @@ export default function App() {
             totalCount={stats?.published_count ?? totalCount}
             playbookCount={playbookCount}
             newsCount={newsCount}
+            categoriesCount={categories.length || 12}
             onOpenFeatured={openStory}
             onBrowseAll={() => navigate('/catalog')}
           />
