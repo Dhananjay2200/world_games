@@ -65,7 +65,7 @@ export default function Hero({
     <section
       ref={sectionRef}
       aria-label="Featured game playbook and news"
-      className="relative min-h-[78dvh] flex items-end pb-12 sm:pb-16 pt-28 sm:pt-32 overflow-hidden"
+      className="relative min-h-[72dvh] flex items-end pb-12 sm:pb-16 pt-12 sm:pt-16 overflow-hidden"
     >
       {/* Layer 1: Latest Playbook / News Background Image */}
       <motion.div

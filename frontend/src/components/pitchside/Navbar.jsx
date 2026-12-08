@@ -33,11 +33,11 @@ export default function Navbar({
 
   return (
     <>
-      {/* Top Floating Glass Navbar */}
-      <header className="fixed top-0 left-0 right-0 z-40 px-4 sm:px-6 lg:px-8 pt-3 pointer-events-none">
+      {/* Sticky Solid-Glass Top Navbar */}
+      <header className="sticky top-0 left-0 right-0 z-40 w-full bg-[#0d122c]/95 backdrop-blur-xl border-b border-[var(--glass-border)] shadow-lg">
         <div
-          className={`pointer-events-auto max-w-7xl mx-auto pitch-glass rounded-2xl transition-[padding] duration-200 flex items-center justify-between gap-3 ${
-            scrolled ? 'px-4 py-2' : 'px-5 py-3'
+          className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 transition-[padding] duration-200 flex items-center justify-between gap-3 ${
+            scrolled ? 'py-2.5' : 'py-3.5'
           }`}
         >
           {/* Brand */}

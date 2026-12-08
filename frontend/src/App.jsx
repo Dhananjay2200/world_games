@@ -13,7 +13,6 @@ import { SAMPLE_STORIES } from './data/pitchsideData';
 import Navbar from './components/pitchside/Navbar';
 import Hero from './components/pitchside/Hero';
 import CategoryFilterBar from './components/pitchside/CategoryFilterBar';
-import TopStories from './components/pitchside/TopStories';
 import CatalogGrid from './components/pitchside/CatalogGrid';
 import NewsletterFooter from './components/pitchside/NewsletterFooter';
 import ShareModal from './components/pitchside/ShareModal';
@@ -329,7 +328,7 @@ export default function App() {
     Boolean(appliedSearch);
 
   const featuredArticle = articles[0] || null;
-  const homeGridArticles = !isFiltered && articles.length > 4 ? articles.slice(4, 16) : articles.slice(0, 12);
+  const homeGridArticles = articles.slice(0, 12);
   const playbookCount =
     stats?.published_playbooks ??
     articles.filter((a) => a.article_type !== 'NEWS').length;
@@ -367,7 +366,7 @@ export default function App() {
       />
 
       {route.view === 'article' ? (
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-28 pb-20">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-20">
           {detailLoading ? (
             <ArticleDetailSkeleton />
           ) : detailError ? (
@@ -381,7 +380,7 @@ export default function App() {
           )}
         </main>
       ) : route.view === 'catalog' ? (
-        <main className="flex-1 pt-24 pb-16">
+        <main className="flex-1 pt-6 pb-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
             <button
               type="button"
@@ -435,23 +434,13 @@ export default function App() {
             onSelectRegion={setSelectedRegion}
           />
 
-          {!isFiltered && articles.length > 0 && (
-            <TopStories
-              stories={articles.slice(0, 4)}
-              onSelectStory={openStory}
-              onToggleLike={handleToggleLike}
-              onOpenShare={(art) => setShareTarget(art)}
-              likedMap={likedMap}
-            />
-          )}
-
           <div ref={catalogRef}>
             <CatalogGrid
               articles={homeGridArticles}
               totalCount={totalCount}
               loading={feedLoading}
               hasMore={totalCount > homeGridArticles.length}
-              onViewMore={totalCount > 4 ? () => navigate('/catalog') : undefined}
+              onViewMore={totalCount > homeGridArticles.length ? () => navigate('/catalog') : undefined}
               onSelectArticle={openStory}
               onToggleLike={handleToggleLike}
               onOpenShare={(art) => setShareTarget(art)}
