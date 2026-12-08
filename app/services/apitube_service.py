@@ -198,14 +198,29 @@ class APITubeNewsService:
         in the database, mapped ready for the LangGraph NEWS pipeline.
         """
         seen = {t.lower().strip() for t in (existing_titles or set()) if t}
+
+        def _tokens(text: str) -> set[str]:
+            import re
+            stop = {"with", "from", "that", "this", "after", "over", "into", "amid", "says", "news", "latest", "report", "update", "games", "sports"}
+            return {w for w in re.findall(r"[a-z0-9]{4,}", text.lower()) if w not in stop}
+
+        seen_tokens = [(_s, _tokens(_s)) for _s in seen]
         items = await self.fetch_sports_news(query="sports", limit=10)
         for item in items:
             headline = (item.get("title") or "").strip()
             if not headline:
                 continue
             h_lower = headline.lower()
-            # Skip if already published or very similar title already exists
-            if any(h_lower in s or s in h_lower or h_lower[:35] in s for s in seen):
+            h_tok = _tokens(h_lower)
+            is_dup = False
+            for s, s_tok in seen_tokens:
+                if h_lower in s or s in h_lower or h_lower[:30] in s:
+                    is_dup = True
+                    break
+                if h_tok and s_tok and len(h_tok & s_tok) >= 3:
+                    is_dup = True
+                    break
+            if is_dup:
                 continue
             return self.map_article_to_worldgames(item)
         return None

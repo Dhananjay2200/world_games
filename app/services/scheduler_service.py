@@ -108,8 +108,9 @@ class SchedulerService:
     @staticmethod
     async def _pick_auto_news_candidate(db, prefer_source: str = "espn") -> Optional[dict]:
         """Selects a fresh, unpublished breaking sports headline from ESPN and/or APITube."""
+        import json
         from app.config import get_settings
-        from app.database.models import GameArticle
+        from app.database.models import GameArticle, SystemSetting
         from app.services.apitube_service import APITubeNewsService
         from app.services.espn_news_service import ESPNNewsService
 
@@ -117,10 +118,18 @@ class SchedulerService:
             db.query(GameArticle.title)
             .filter(GameArticle.article_type == "NEWS")
             .order_by(GameArticle.created_at.desc())
-            .limit(100)
+            .limit(150)
             .all()
         )
-        existing_titles = {row[0] for row in recent_news if row[0]} | _dispatched_news_angles
+        seen_row = db.query(SystemSetting).filter(SystemSetting.key == "seen_news_angles").first()
+        persisted_angles = set()
+        if seen_row and seen_row.value:
+            try:
+                persisted_angles = {str(x).lower().strip() for x in json.loads(seen_row.value) if x}
+            except Exception:
+                persisted_angles = set()
+
+        existing_titles = {row[0] for row in recent_news if row[0]} | _dispatched_news_angles | persisted_angles
 
         candidate = None
         if prefer_source == "espn":
@@ -134,7 +143,14 @@ class SchedulerService:
                 candidate = await ESPNNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
 
         if candidate and candidate.get("news_angle"):
-            _dispatched_news_angles.add(candidate["news_angle"].lower().strip())
+            angle_norm = candidate["news_angle"].lower().strip()
+            _dispatched_news_angles.add(angle_norm)
+            updated_angles = ([angle_norm] + [a for a in persisted_angles if a != angle_norm])[:300]
+            if seen_row:
+                seen_row.value = json.dumps(updated_angles)
+            else:
+                db.add(SystemSetting(key="seen_news_angles", value=json.dumps(updated_angles)))
+            db.commit()
         return candidate
 
     @staticmethod

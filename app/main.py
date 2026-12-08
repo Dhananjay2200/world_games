@@ -261,6 +261,14 @@ assets_dir = os.path.join(dist_dir, "assets")
 if os.path.exists(dist_dir) and os.path.exists(assets_dir):
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
+    @app.get("/favicon.svg", include_in_schema=False)
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def serve_favicon():
+        fav = os.path.join(dist_dir, "favicon.svg")
+        if os.path.exists(fav):
+            return FileResponse(fav, media_type="image/svg+xml")
+        return Response(status_code=404)
+
     @app.get("/", tags=["Frontend"])
     @app.get("/app", tags=["Frontend"])
     @app.get("/catalog", tags=["Frontend"])
