@@ -6,7 +6,7 @@ SERVICE_NAME="${1:-worldgames}"
 echo "[*] Installing frontend dependencies & building..."
 cd frontend
 npm install --no-audit --no-fund
-npm run build
+NODE_OPTIONS="--max-old-space-size=1024" npm run build
 cd ..
 
 if [ -d "venv" ]; then
