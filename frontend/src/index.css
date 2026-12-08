@@ -106,6 +106,12 @@ body {
   outline-offset: 2px;
 }
 
+select:focus,
+select:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
