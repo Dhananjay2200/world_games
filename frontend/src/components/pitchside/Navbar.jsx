@@ -92,7 +92,7 @@ export default function Navbar({
           {/* Category Dropdown, Region Dropdown & Search */}
           <div className="flex items-center gap-2">
             {/* Category Dropdown (Desktop) */}
-            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)]">
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] focus-within:border-[#FF6A2B] bg-[var(--input-bg)] transition-colors">
               <Layers className="w-3.5 h-3.5 text-[#FF6A2B] shrink-0" aria-hidden="true" />
               <label htmlFor="nav-category-select" className="sr-only">
                 Filter by category
@@ -101,7 +101,7 @@ export default function Navbar({
                 id="nav-category-select"
                 value={selectedCategory}
                 onChange={(e) => onSelectCategory?.(e.target.value)}
-                className="min-h-[42px] max-w-[165px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+                className="min-h-[42px] max-w-[165px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none cursor-pointer"
               >
                 <option value="All" className="bg-[#090d1f] text-white">
                   All Categories
@@ -116,7 +116,7 @@ export default function Navbar({
 
             {/* Region Dropdown (Desktop) */}
             {regions.length > 0 && (
-              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)]">
+              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] focus-within:border-[#FF6A2B] bg-[var(--input-bg)] transition-colors">
                 <Globe2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" aria-hidden="true" />
                 <label htmlFor="nav-region-select" className="sr-only">
                   Filter by region
@@ -125,7 +125,7 @@ export default function Navbar({
                   id="nav-region-select"
                   value={selectedRegion}
                   onChange={(e) => onSelectRegion?.(e.target.value)}
-                  className="min-h-[42px] max-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+                  className="min-h-[42px] max-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none cursor-pointer"
                 >
                   <option value="All" className="bg-[#090d1f] text-white">
                     All Regions
@@ -184,7 +184,7 @@ export default function Navbar({
               aria-label="Filter by category"
               value={selectedCategory}
               onChange={(e) => onSelectCategory?.(e.target.value)}
-              className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] focus:outline-none"
+              className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] focus:border-[#FF6A2B] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none"
             >
               <option value="All" className="bg-[#090d1f] text-white">
                 All Categories
@@ -201,7 +201,7 @@ export default function Navbar({
                 aria-label="Filter by region"
                 value={selectedRegion}
                 onChange={(e) => onSelectRegion?.(e.target.value)}
-                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] focus:outline-none"
+                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] focus:border-[#FF6A2B] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none"
               >
                 <option value="All" className="bg-[#090d1f] text-white">
                   All Regions
