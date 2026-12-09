@@ -65,9 +65,9 @@ class Settings(BaseSettings):
     DAILY_ARTICLE_LIMIT: int = 200
     DEFAULT_QUALITY_THRESHOLD: float = 8.0
 
-    # Admin Portal Authentication
-    ADMIN_USERNAME: str = "admin"
-    ADMIN_PASSWORD: str = "admin123"
+    # Admin Portal Authentication (Compulsory from .env)
+    ADMIN_USERNAME: str = ""
+    ADMIN_PASSWORD: str = ""
     JWT_SECRET_KEY: str = "worldgames-super-secret-admin-key-2026"
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days

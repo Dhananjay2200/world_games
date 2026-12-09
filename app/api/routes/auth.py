@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 import jwt
 from pydantic import BaseModel
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.database.session import SessionLocal
 from app.database.models import SystemSetting
 from app.utils.logging import logger
@@ -158,7 +158,7 @@ def get_lockout_status(request: Request):
 
 @router.post("/login", response_model=TokenResponse)
 def login(req: LoginRequest, request: Request):
-    settings = get_settings()
+    settings = Settings()
     client_ip = _get_client_ip(request)
 
     locked_remaining = _check_ip_lockout(client_ip)
@@ -173,8 +173,14 @@ def login(req: LoginRequest, request: Request):
     username = (req.username or "").strip()
     password = (req.password or "").strip()
 
-    expected_user = settings.ADMIN_USERNAME.strip()
-    expected_pwd = settings.ADMIN_PASSWORD.strip()
+    expected_user = (settings.ADMIN_USERNAME or "").strip()
+    expected_pwd = (settings.ADMIN_PASSWORD or "").strip()
+
+    if not expected_user or not expected_pwd:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Admin credentials (ADMIN_USERNAME and ADMIN_PASSWORD) must be configured in .env.",
+        )
 
     logger.info(f"Login attempt for user: '{username}'")
 

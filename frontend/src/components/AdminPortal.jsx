@@ -42,10 +42,17 @@ import {
 } from '../services/api';
 
 export default function AdminPortal({ stats, onRefreshStats }) {
-  // Authentication State
-  const [token, setToken] = useState(() => localStorage.getItem('worldgames_admin_token') || '');
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  // Authentication State (never persisted across reloads; login required on every reload/logout)
+  const [token, setToken] = useState(() => {
+    try {
+      localStorage.removeItem('worldgames_admin_token');
+    } catch {
+      // ignore
+    }
+    return '';
+  });
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [lockSeconds, setLockSeconds] = useState(0);
 
@@ -179,7 +186,8 @@ export default function AdminPortal({ stats, onRefreshStats }) {
       const authToken = data.access_token || data.token;
       if (authToken) {
         setToken(authToken);
-        localStorage.setItem('worldgames_admin_token', authToken);
+        setUsername('');
+        setPassword('');
         setAuthError('');
         setLockSeconds(0);
       } else {
@@ -195,7 +203,14 @@ export default function AdminPortal({ stats, onRefreshStats }) {
 
   const handleLogout = () => {
     setToken('');
-    localStorage.removeItem('worldgames_admin_token');
+    setUsername('');
+    setPassword('');
+    setAuthError('');
+    try {
+      localStorage.removeItem('worldgames_admin_token');
+    } catch {
+      // ignore
+    }
   };
 
   const notifyPublicTabs = () => {
@@ -485,14 +500,17 @@ export default function AdminPortal({ stats, onRefreshStats }) {
           </div>
         )}
 
-        <form onSubmit={handleLogin} className="space-y-4">
+        <form onSubmit={handleLogin} autoComplete="off" className="space-y-4">
           <div>
             <label className="text-xs font-semibold text-slate-400 block mb-1">Username</label>
             <input
               type="text"
+              autoComplete="off"
+              disabled={lockSeconds > 0}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+              placeholder="Enter admin username"
+              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -500,9 +518,12 @@ export default function AdminPortal({ stats, onRefreshStats }) {
             <label className="text-xs font-semibold text-slate-400 block mb-1">Password</label>
             <input
               type="password"
+              autoComplete="new-password"
+              disabled={lockSeconds > 0}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+              placeholder="Enter admin password"
+              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-sm text-white disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:border-emerald-500"
             />
           </div>
 
