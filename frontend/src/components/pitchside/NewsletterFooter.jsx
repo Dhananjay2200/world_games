@@ -44,7 +44,7 @@ const SOCIAL_LINKS = [
 export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome }) {
   const [email, setEmail] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
-  const [infoModal, setInfoModal] = useState(null); // 'privacy' | 'about' | 'contact' | null
+  const [infoModal, setInfoModal] = useState(null);
   const currentYear = new Date().getFullYear();
 
   const topicList = (categories.length > 0
@@ -62,8 +62,11 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
   return (
     <footer className="mt-14 pb-24 md:pb-10 px-3 sm:px-6 lg:px-8">
       <div
-        className="max-w-7xl mx-auto rounded-[28px] border border-[#0A3340]/12 shadow-xl p-6 sm:p-8 lg:p-10 text-[#0A3340]"
-        style={{ background: 'linear-gradient(135deg, #FDF4F1 0%, #F1F7F8 52%, #E6F1F3 100%)' }}
+        className="max-w-7xl mx-auto pitch-glass rounded-[28px] p-6 sm:p-8 lg:p-10 text-[var(--text-primary)]"
+        style={{
+          backgroundImage:
+            'radial-gradient(ellipse 70% 50% at 15% 0%, rgba(16, 185, 129, 0.14) 0%, transparent 60%), radial-gradient(ellipse 65% 50% at 90% 10%, rgba(255, 106, 43, 0.12) 0%, transparent 55%)',
+        }}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.05fr_1.35fr_0.75fr_1fr] gap-8 items-start">
           {/* 1. Brand Column */}
@@ -71,22 +74,22 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
             <button
               type="button"
               onClick={onGoHome}
-              className="group w-full text-left bg-white rounded-[28px] p-5 shadow-md border border-[#0A3340]/10 flex items-center gap-4 cursor-pointer transition-shadow hover:shadow-lg"
+              className="group w-full text-left bg-[var(--input-bg)] rounded-[28px] p-5 border border-[var(--glass-border)] flex items-center gap-4 cursor-pointer transition-colors hover:border-[#FF6A2B]/60"
             >
-              <span className="w-12 h-12 rounded-full bg-[#0A3340] text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:rotate-45">
+              <span className="w-12 h-12 rounded-full bg-[#FF6A2B] text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:rotate-45 shadow-md">
                 <Globe2 className="w-6 h-6" />
               </span>
               <div>
-                <div className="font-display text-2xl font-bold tracking-tight leading-none text-[#0A3340]">
-                  World <span className="text-[#C41F1F]">Games</span>
+                <div className="font-display text-2xl font-bold tracking-tight leading-none text-[var(--text-primary)]">
+                  World <span className="text-[#FF6A2B]">Games</span>
                 </div>
-                <div className="text-xs text-[#0A3340]/70 mt-1">
+                <div className="text-xs text-[var(--text-muted)] mt-1">
                   Playbooks &amp; stories from every arena
                 </div>
               </div>
             </button>
 
-            <p className="text-sm text-[#0A3340]/80 leading-relaxed">
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
               Definitive sports playbooks, traditional games, rules, and breaking global dispatches shared with readers worldwide.
             </p>
 
@@ -98,7 +101,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={`World Games on ${s.name}`}
-                  className="w-[46px] h-[46px] rounded-[14px] bg-white border border-[#0A3340]/12 text-[#0A3340] hover:text-[#C41F1F] hover:border-[#C41F1F]/40 shadow-sm flex items-center justify-center transition-colors"
+                  className="w-[46px] h-[46px] rounded-[14px] bg-[var(--input-bg)] border border-[var(--glass-border)] text-[var(--text-secondary)] hover:text-[#FF6A2B] hover:border-[#FF6A2B]/60 flex items-center justify-center transition-colors"
                 >
                   {s.icon}
                 </a>
@@ -108,7 +111,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
           {/* 2. Explore Topics Column */}
           <div className="space-y-4">
-            <h3 className="text-center font-display text-xl font-bold uppercase tracking-tight text-[#0A3340]">
+            <h3 className="text-center font-display text-xl font-bold uppercase tracking-tight text-[var(--text-primary)]">
               Explore Topics
             </h3>
             <div className="grid grid-cols-2 gap-x-6 gap-y-2.5">
@@ -117,7 +120,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   key={cat}
                   type="button"
                   onClick={() => onSelectCategory?.(cat)}
-                  className="group cursor-pointer text-left text-sm font-medium text-[#0A3340]/85 hover:text-[#C41F1F] transition-all duration-200 hover:translate-x-1 inline-flex items-center justify-between gap-1 py-1"
+                  className="group cursor-pointer text-left text-sm font-medium text-[var(--text-secondary)] hover:text-[#FF6A2B] transition-all duration-200 hover:translate-x-1 inline-flex items-center justify-between gap-1 py-1"
                 >
                   <span className="truncate">{shortenCategory(cat) || cat}</span>
                   <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0" />
@@ -126,7 +129,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               <button
                 type="button"
                 onClick={onOpenAll}
-                className="col-span-2 mt-2 pt-2 border-t border-[#0A3340]/10 cursor-pointer text-center text-sm font-bold text-[#C41F1F] hover:underline inline-flex items-center justify-center gap-1"
+                className="col-span-2 mt-2 pt-2 border-t border-[var(--divider)] cursor-pointer text-center text-sm font-bold text-[#FF6A2B] hover:underline inline-flex items-center justify-center gap-1"
               >
                 <span>All stories</span>
                 <ArrowUpRight className="w-4 h-4" />
@@ -136,7 +139,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
           {/* 3. Quick Links Column */}
           <div className="space-y-4">
-            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[#0A3340]">
+            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[var(--text-primary)]">
               Quick Links
             </h3>
             <div className="flex flex-col items-start gap-2.5">
@@ -150,7 +153,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   key={lnk.label}
                   type="button"
                   onClick={lnk.action}
-                  className="group cursor-pointer text-sm font-medium text-[#0A3340]/85 hover:text-[#C41F1F] transition-all duration-200 hover:translate-x-1 inline-flex items-center gap-1.5 py-1"
+                  className="group cursor-pointer text-sm font-medium text-[var(--text-secondary)] hover:text-[#FF6A2B] transition-all duration-200 hover:translate-x-1 inline-flex items-center gap-1.5 py-1"
                 >
                   <span>{lnk.label}</span>
                   <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
@@ -161,11 +164,11 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
           {/* 4. Reach Us Column */}
           <div className="space-y-4">
-            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[#0A3340]">
+            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[var(--text-primary)]">
               Reach Us
             </h3>
-            <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#0A3340]/10 space-y-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#0A3340]/70">
+            <div className="bg-[var(--input-bg)] rounded-2xl p-4 border border-[var(--glass-border)] space-y-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 PLAYBOOKS &amp; NEWS IN YOUR INBOX
               </div>
               <form onSubmit={handleSubscribe} className="flex items-center gap-2">
@@ -177,32 +180,32 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Your email"
-                  className="flex-1 min-w-0 h-10 px-4 rounded-full bg-[#F1F7F8] border border-[#0A3340]/15 text-sm text-[#0A3340] placeholder:text-[#0A3340]/50 focus:outline-none focus:border-[#C41F1F]"
+                  className="flex-1 min-w-0 h-10 px-4 rounded-full bg-[#070a18]/80 border border-[var(--glass-border)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#FF6A2B]"
                 />
                 <button
                   type="submit"
                   aria-label="Subscribe"
-                  className="w-10 h-10 rounded-full bg-[#C41F1F] hover:bg-[#a81818] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  className="w-10 h-10 rounded-full bg-[#FF6A2B] hover:bg-[#ff7d47] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 >
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
               {statusMsg && (
-                <p className="text-xs font-medium text-[#0A3340]/80">{statusMsg}</p>
+                <p className="text-xs font-medium text-[#10B981]">{statusMsg}</p>
               )}
             </div>
           </div>
         </div>
 
         {/* Bottom Divider Bar */}
-        <div className="mt-8 pt-5 border-t border-[#0A3340]/12 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#0A3340]/75">
+        <div className="mt-8 pt-5 border-t border-[var(--divider)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
           <div>
             &copy; {currentYear}{' '}
             <a
               href="https://kalpitevolution.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-[#C41F1F] hover:underline"
+              className="font-semibold text-[#FF6A2B] hover:underline"
             >
               Kalpit Evolution
             </a>
@@ -212,9 +215,9 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           <button
             type="button"
             onClick={() => setInfoModal('privacy')}
-            className="inline-flex items-center gap-1.5 font-semibold text-[#0A3340] hover:text-[#C41F1F] cursor-pointer"
+            className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] hover:text-[#FF6A2B] cursor-pointer"
           >
-            <ShieldCheck className="w-4 h-4 text-[#C41F1F]" />
+            <ShieldCheck className="w-4 h-4 text-[#FF6A2B]" />
             <span>Privacy Policy</span>
           </button>
         </div>
@@ -226,13 +229,13 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           role="dialog"
           aria-modal="true"
           onClick={() => setInfoModal(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white text-[#0A3340] max-w-lg w-full rounded-3xl p-6 shadow-2xl space-y-4"
+            className="pitch-glass-elevated text-[var(--text-primary)] max-w-lg w-full rounded-3xl p-6 shadow-2xl space-y-4"
           >
-            <div className="flex items-center justify-between border-b border-[#0A3340]/10 pb-3">
+            <div className="flex items-center justify-between border-b border-[var(--divider)] pb-3">
               <h3 className="font-display text-2xl font-bold uppercase">
                 {infoModal === 'privacy'
                   ? 'Privacy Policy · worldgame.in'
@@ -243,12 +246,12 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               <button
                 type="button"
                 onClick={() => setInfoModal(null)}
-                className="px-3 py-1.5 rounded-xl bg-[#F1F7F8] text-xs font-bold cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--glass-border)] text-xs font-bold cursor-pointer"
               >
                 Close
               </button>
             </div>
-            <div className="text-sm text-[#0A3340]/80 leading-relaxed space-y-2">
+            <div className="text-sm text-[var(--text-secondary)] leading-relaxed space-y-2">
               {infoModal === 'privacy' ? (
                 <>
                   <p>
@@ -265,7 +268,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               ) : (
                 <p>
                   Reach our editorial and engineering team at <span className="font-semibold">hello@worldgame.in</span> or via{' '}
-                  <a href="https://kalpitevolution.com/" target="_blank" rel="noopener noreferrer" className="text-[#C41F1F] font-semibold hover:underline">
+                  <a href="https://kalpitevolution.com/" target="_blank" rel="noopener noreferrer" className="text-[#FF6A2B] font-semibold hover:underline">
                     kalpitevolution.com
                   </a>.
                 </p>
