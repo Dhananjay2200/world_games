@@ -65,6 +65,7 @@ export default function App() {
   // Live Feed State
   const [articles, setArticles] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [catalogPage, setCatalogPage] = useState(1);
   const [feedLoading, setFeedLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -143,8 +144,13 @@ export default function App() {
       .catch(() => {});
   }, []);
 
+  // Reset catalog page to 1 when filters change
+  useEffect(() => {
+    setCatalogPage(1);
+  }, [selectedCategory, selectedRegion, selectedType, appliedSearch]);
+
   // Load Playbooks & Game News Feed
-  const loadFeed = useCallback(async ({ offset = 0, append = false } = {}) => {
+  const loadFeed = useCallback(async ({ offset = 0, limit = 30, append = false } = {}) => {
     if (append) setLoadingMore(true);
     else setFeedLoading(true);
 
@@ -154,7 +160,7 @@ export default function App() {
         region: selectedRegion,
         articleType: selectedType,
         search: appliedSearch,
-        limit: 30,
+        limit,
         offset,
       });
       const list = Array.isArray(res?.articles) ? res.articles : [];
@@ -180,10 +186,12 @@ export default function App() {
   }, [selectedCategory, selectedRegion, selectedType, appliedSearch]);
 
   useEffect(() => {
-    if (route.view === 'home' || route.view === 'catalog') {
-      loadFeed({ offset: 0, append: false });
+    if (route.view === 'catalog') {
+      loadFeed({ offset: (catalogPage - 1) * 100, limit: 100, append: false });
+    } else if (route.view === 'home') {
+      loadFeed({ offset: 0, limit: 30, append: false });
     }
-  }, [route.view, loadFeed]);
+  }, [route.view, catalogPage, loadFeed]);
 
   // Track visit + 30s heartbeat for Traffic & AI Analytics
   useEffect(() => {
@@ -411,8 +419,12 @@ export default function App() {
             articles={articles}
             totalCount={totalCount}
             loading={feedLoading || loadingMore}
-            hasMore={articles.length < totalCount}
-            onLoadMore={() => loadFeed({ offset: articles.length, append: true })}
+            currentPage={catalogPage}
+            pageSize={100}
+            onPageChange={(nextPage) => {
+              setCatalogPage(nextPage);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onSelectArticle={openStory}
             onToggleLike={handleToggleLike}
             onOpenShare={(art) => setShareTarget(art)}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, Calendar, Heart, MapPin, Share2 } from 'lucide-react';
+import { ArrowUpRight, Calendar, ChevronLeft, ChevronRight, Heart, MapPin, Share2 } from 'lucide-react';
 import { SmartStoryImage } from './TopStories';
 import {
   formatPublishedDate,
@@ -12,6 +12,9 @@ export default function CatalogGrid({
   totalCount = 0,
   loading = false,
   hasMore = false,
+  currentPage = 1,
+  pageSize = 100,
+  onPageChange,
   onViewMore,
   onLoadMore,
   onSelectArticle,
@@ -20,6 +23,19 @@ export default function CatalogGrid({
   likedMap = {},
   heading = 'All Playbooks & Game News',
 }) {
+  const totalPages = Math.max(1, Math.ceil((totalCount || articles.length) / pageSize));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+
+  const getPageNumbers = () => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages = new Set([1, totalPages, safePage - 1, safePage, safePage + 1]);
+    return Array.from(pages)
+      .filter((p) => p >= 1 && p <= totalPages)
+      .sort((a, b) => a - b);
+  };
   if (loading && articles.length === 0) {
     return (
       <section aria-label="Loading games and news" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -46,7 +62,9 @@ export default function CatalogGrid({
           {heading}
         </h2>
         <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums">
-          Showing {articles.length} of {totalCount || articles.length} stories
+          {onPageChange
+            ? `Showing ${articles.length === 0 ? 0 : startIdx + 1}–${startIdx + articles.length} of ${totalCount || articles.length} stories · Page ${safePage} of ${totalPages}`
+            : `Showing ${articles.length} of ${totalCount || articles.length} stories`}
         </span>
       </div>
 
@@ -176,7 +194,51 @@ export default function CatalogGrid({
             })}
           </div>
 
-          {(onViewMore || hasMore) && (
+          {onPageChange && totalPages > 1 ? (
+            <nav aria-label="Catalog Pagination" className="mt-8 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => onPageChange(Math.max(1, safePage - 1))}
+                disabled={safePage <= 1 || loading}
+                className="min-h-[40px] px-4 rounded-xl pitch-glass text-xs font-semibold inline-flex items-center gap-1 hover:border-[#FF6A2B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Prev</span>
+              </button>
+
+              {getPageNumbers().map((pageNum, idx, arr) => {
+                const prevNum = arr[idx - 1];
+                const showEllipsis = prevNum && pageNum - prevNum > 1;
+                return (
+                  <React.Fragment key={pageNum}>
+                    {showEllipsis && <span className="px-1.5 text-xs text-[var(--text-muted)]">…</span>}
+                    <button
+                      type="button"
+                      onClick={() => onPageChange(pageNum)}
+                      disabled={loading}
+                      className={`min-w-[40px] h-[40px] px-3 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                        pageNum === safePage
+                          ? 'bg-[#FF6A2B] text-white shadow'
+                          : 'pitch-glass hover:border-[#FF6A2B]'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
+                disabled={safePage >= totalPages || loading}
+                className="min-h-[40px] px-4 rounded-xl pitch-glass text-xs font-semibold inline-flex items-center gap-1 hover:border-[#FF6A2B] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                <span>Next</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </nav>
+          ) : (onViewMore || hasMore) && (
             <div className="mt-8 flex justify-center">
               {onViewMore ? (
                 <button

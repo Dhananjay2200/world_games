@@ -58,6 +58,7 @@ export default function AdminPortal({ stats, onRefreshStats }) {
 
   // Articles & Management State
   const [articles, setArticles] = useState([]);
+  const [totalArticles, setTotalArticles] = useState(0);
   const [loading, setLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [activeTab, setActiveTab] = useState('ALL'); // ALL, IN_REVIEW, PUBLISHED, COMMENTS, TRAFFIC
@@ -244,6 +245,7 @@ export default function AdminPortal({ stats, onRefreshStats }) {
           list = list.filter((a) => a.status === 'PUBLISHED');
         }
         setArticles(list);
+        setTotalArticles(data.total ?? list.length);
       }
     } catch (e) {
       console.error('Failed to load admin articles:', e);
@@ -957,10 +959,12 @@ export default function AdminPortal({ stats, onRefreshStats }) {
             >
               Prev 100
             </button>
-            <span className="tabular-nums">Offset {pageOffset}</span>
+            <span className="tabular-nums">
+              Page {Math.floor(pageOffset / 100) + 1} / {Math.max(1, Math.ceil(totalArticles / 100))} · Showing {articles.length === 0 ? 0 : pageOffset + 1}–{pageOffset + articles.length} of {totalArticles}
+            </span>
             <button
               type="button"
-              disabled={articles.length < 100}
+              disabled={pageOffset + 100 >= totalArticles && articles.length < 100}
               onClick={() => setPageOffset((o) => o + 100)}
               className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-semibold"
             >
