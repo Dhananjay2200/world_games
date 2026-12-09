@@ -61,7 +61,7 @@ export async function fetchFeed({
   params.set('limit', String(limit));
   params.set('offset', String(offset));
 
-  return requestJson(`/api/v1/publish/feed?${params.toString()}`, { cache: 'no-store' });
+  return requestJson(`/api/v1/publish/feed?${params.toString()}`);
 }
 
 /**

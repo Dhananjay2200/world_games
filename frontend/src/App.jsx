@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowLeft, ArrowUp, Shield } from 'lucide-react';
 import {
   fetchFeed,
@@ -15,8 +15,8 @@ import Hero from './components/pitchside/Hero';
 import CatalogGrid from './components/pitchside/CatalogGrid';
 import NewsletterFooter from './components/pitchside/NewsletterFooter';
 import ShareModal from './components/pitchside/ShareModal';
-import ArticleDetail from './components/ArticleDetail';
-import AdminPortal from './components/AdminPortal';
+const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
+const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
 import { shortenCategory } from './utils/formatters';
 
@@ -314,7 +314,9 @@ export default function App() {
         </header>
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-8">
-          <AdminPortal stats={stats} onRefreshStats={loadStats} />
+          <Suspense fallback={<div className="py-16 text-center text-sm text-[#9CA3AF]">Loading Admin Console…</div>}>
+            <AdminPortal stats={stats} onRefreshStats={loadStats} />
+          </Suspense>
         </main>
       </div>
     );
@@ -383,11 +385,13 @@ export default function App() {
           ) : detailError ? (
             <ApiErrorState message={detailError} onRetry={() => loadArticleDetail(route.slug)} />
           ) : (
-            <ArticleDetail
-              article={activeArticle}
-              onBack={() => navigate('/')}
-              onSelectArticle={openStory}
-            />
+            <Suspense fallback={<ArticleDetailSkeleton />}>
+              <ArticleDetail
+                article={activeArticle}
+                onBack={() => navigate('/')}
+                onSelectArticle={openStory}
+              />
+            </Suspense>
           )}
         </main>
       ) : route.view === 'catalog' ? (
@@ -457,7 +461,15 @@ export default function App() {
         </button>
       )}
 
-      <NewsletterFooter onGoHome={resetAllFilters} />
+      <NewsletterFooter
+        categories={categories}
+        onSelectCategory={(cat) => {
+          setSelectedCategory(cat);
+          navigate('/catalog');
+        }}
+        onOpenAll={() => navigate('/catalog')}
+        onGoHome={resetAllFilters}
+      />
 
       {shareTarget && (
         <ShareModal

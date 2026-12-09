@@ -17,7 +17,7 @@ router = APIRouter(prefix="/articles", tags=["Articles"])
 
 def _cache_headers(etag: str) -> dict:
     return {
-        "Cache-Control": "no-cache, must-revalidate",
+        "Cache-Control": "public, max-age=15, stale-while-revalidate=60",
         "ETag": etag,
         "X-Cache-Engine": "WorldGames-HighConcurrency-MemoryCache",
     }
@@ -31,6 +31,7 @@ async def get_articles(
     date: Optional[str] = Query(None),
     article_type: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    include_content: bool = Query(False),
     limit: int = Query(20, le=100),
     offset: int = Query(0, ge=0),
 ):
@@ -43,6 +44,7 @@ async def get_articles(
         search_query=search,
         limit=limit,
         offset=offset,
+        include_content=include_content,
     )
 
     json_bytes, etag = cache_service.get_json(cache_key)
@@ -59,6 +61,7 @@ async def get_articles(
                     search_query=search,
                     limit=limit,
                     offset=offset,
+                    include_content=include_content,
                 )
             finally:
                 db.close()

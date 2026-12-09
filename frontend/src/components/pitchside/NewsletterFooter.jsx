@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Trophy } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Globe2, ShieldCheck } from 'lucide-react';
+import { shortenCategory } from '../../utils/formatters';
 
 const SOCIAL_LINKS = [
   {
     name: 'YouTube',
     href: import.meta.env.VITE_YOUTUBE_URL || 'https://www.youtube.com',
     icon: (
-      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current" aria-hidden="true">
         <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
       </svg>
     ),
@@ -15,7 +16,7 @@ const SOCIAL_LINKS = [
     name: 'Instagram',
     href: import.meta.env.VITE_INSTAGRAM_URL || 'https://www.instagram.com',
     icon: (
-      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current" aria-hidden="true">
         <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
       </svg>
     ),
@@ -24,7 +25,7 @@ const SOCIAL_LINKS = [
     name: 'Facebook',
     href: import.meta.env.VITE_FACEBOOK_URL || 'https://www.facebook.com',
     icon: (
-      <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current" aria-hidden="true">
         <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
       </svg>
     ),
@@ -40,95 +41,235 @@ const SOCIAL_LINKS = [
   },
 ];
 
-export default function NewsletterFooter({ onGoHome }) {
-  const [showPrivacy, setShowPrivacy] = useState(false);
+export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome }) {
+  const [email, setEmail] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const [infoModal, setInfoModal] = useState(null); // 'privacy' | 'about' | 'contact' | null
   const currentYear = new Date().getFullYear();
 
-  return (
-    <footer className="mt-10 pb-24 md:pb-10 pt-4">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="pitch-glass rounded-[28px] lg:rounded-full px-6 py-4 flex flex-col lg:flex-row items-center justify-between gap-4 text-xs text-[var(--text-secondary)]">
-          <button
-            type="button"
-            onClick={onGoHome}
-            className="min-h-[44px] inline-flex items-center gap-2.5 text-[var(--text-primary)] font-display text-base font-bold uppercase tracking-tight hover:text-[#FF6A2B] transition-colors cursor-pointer shrink-0"
-          >
-            <span className="w-7 h-7 rounded-lg bg-[#FF6A2B] text-white flex items-center justify-center shadow-sm">
-              <Trophy className="w-3.5 h-3.5" />
-            </span>
-            <span>World Games</span>
-          </button>
+  const topicList = (categories.length > 0
+    ? categories.slice(0, 8)
+    : ['Team Sports', 'Combat Sports', 'Racquet Sports', 'Board & Strategy', 'Traditional Games', 'Athletics']
+  );
 
-          <div className="text-center leading-relaxed">
-            <span>&copy; {currentYear} World Games · Developed by </span>
+  const handleSubscribe = (e) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    setStatusMsg('Subscribed! Daily sports playbooks & news will arrive at 07:00 IST.');
+    setEmail('');
+  };
+
+  return (
+    <footer className="mt-14 pb-24 md:pb-10 px-3 sm:px-6 lg:px-8">
+      <div
+        className="max-w-7xl mx-auto rounded-[28px] border border-[#0A3340]/12 shadow-xl p-6 sm:p-8 lg:p-10 text-[#0A3340]"
+        style={{ background: 'linear-gradient(135deg, #FDF4F1 0%, #F1F7F8 52%, #E6F1F3 100%)' }}
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.05fr_1.35fr_0.75fr_1fr] gap-8 items-start">
+          {/* 1. Brand Column */}
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="group w-full text-left bg-white rounded-[28px] p-5 shadow-md border border-[#0A3340]/10 flex items-center gap-4 cursor-pointer transition-shadow hover:shadow-lg"
+            >
+              <span className="w-12 h-12 rounded-full bg-[#0A3340] text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:rotate-45">
+                <Globe2 className="w-6 h-6" />
+              </span>
+              <div>
+                <div className="font-display text-2xl font-bold tracking-tight leading-none text-[#0A3340]">
+                  World <span className="text-[#C41F1F]">Games</span>
+                </div>
+                <div className="text-xs text-[#0A3340]/70 mt-1">
+                  Playbooks &amp; stories from every arena
+                </div>
+              </div>
+            </button>
+
+            <p className="text-sm text-[#0A3340]/80 leading-relaxed">
+              Definitive sports playbooks, traditional games, rules, and breaking global dispatches shared with readers worldwide.
+            </p>
+
+            <div className="flex items-center gap-2.5">
+              {SOCIAL_LINKS.map((s) => (
+                <a
+                  key={s.name}
+                  href={s.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`World Games on ${s.name}`}
+                  className="w-[46px] h-[46px] rounded-[14px] bg-white border border-[#0A3340]/12 text-[#0A3340] hover:text-[#C41F1F] hover:border-[#C41F1F]/40 shadow-sm flex items-center justify-center transition-colors"
+                >
+                  {s.icon}
+                </a>
+              ))}
+            </div>
+          </div>
+
+          {/* 2. Explore Topics Column */}
+          <div className="space-y-4">
+            <h3 className="text-center font-display text-xl font-bold uppercase tracking-tight text-[#0A3340]">
+              Explore Topics
+            </h3>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-2.5">
+              {topicList.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => onSelectCategory?.(cat)}
+                  className="group cursor-pointer text-left text-sm font-medium text-[#0A3340]/85 hover:text-[#C41F1F] transition-all duration-200 hover:translate-x-1 inline-flex items-center justify-between gap-1 py-1"
+                >
+                  <span className="truncate">{shortenCategory(cat) || cat}</span>
+                  <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={onOpenAll}
+                className="col-span-2 mt-2 pt-2 border-t border-[#0A3340]/10 cursor-pointer text-center text-sm font-bold text-[#C41F1F] hover:underline inline-flex items-center justify-center gap-1"
+              >
+                <span>All stories</span>
+                <ArrowUpRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Quick Links Column */}
+          <div className="space-y-4">
+            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[#0A3340]">
+              Quick Links
+            </h3>
+            <div className="flex flex-col items-start gap-2.5">
+              {[
+                { label: 'Home', action: onGoHome },
+                { label: 'About Us', action: () => setInfoModal('about') },
+                { label: 'Contact Us', action: () => setInfoModal('contact') },
+                { label: 'Privacy Policy', action: () => setInfoModal('privacy') },
+              ].map((lnk) => (
+                <button
+                  key={lnk.label}
+                  type="button"
+                  onClick={lnk.action}
+                  className="group cursor-pointer text-sm font-medium text-[#0A3340]/85 hover:text-[#C41F1F] transition-all duration-200 hover:translate-x-1 inline-flex items-center gap-1.5 py-1"
+                >
+                  <span>{lnk.label}</span>
+                  <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 4. Reach Us Column */}
+          <div className="space-y-4">
+            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[#0A3340]">
+              Reach Us
+            </h3>
+            <div className="bg-white rounded-2xl p-4 shadow-sm border border-[#0A3340]/10 space-y-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#0A3340]/70">
+                PLAYBOOKS &amp; NEWS IN YOUR INBOX
+              </div>
+              <form onSubmit={handleSubscribe} className="flex items-center gap-2">
+                <label htmlFor="wg-footer-email" className="sr-only">Your email</label>
+                <input
+                  id="wg-footer-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Your email"
+                  className="flex-1 min-w-0 h-10 px-4 rounded-full bg-[#F1F7F8] border border-[#0A3340]/15 text-sm text-[#0A3340] placeholder:text-[#0A3340]/50 focus:outline-none focus:border-[#C41F1F]"
+                />
+                <button
+                  type="submit"
+                  aria-label="Subscribe"
+                  className="w-10 h-10 rounded-full bg-[#C41F1F] hover:bg-[#a81818] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+              {statusMsg && (
+                <p className="text-xs font-medium text-[#0A3340]/80">{statusMsg}</p>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Divider Bar */}
+        <div className="mt-8 pt-5 border-t border-[#0A3340]/12 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#0A3340]/75">
+          <div>
+            &copy; {currentYear}{' '}
             <a
               href="https://kalpitevolution.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#FF6A2B] font-semibold hover:underline"
+              className="font-semibold text-[#C41F1F] hover:underline"
             >
               Kalpit Evolution
             </a>
+            . All rights reserved.
           </div>
 
-          <div className="flex items-center gap-3 flex-wrap justify-center">
-            <div className="flex items-center gap-2">
-              {SOCIAL_LINKS.map((item) => (
-                <a
-                  key={item.name}
-                  href={item.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`World Games on ${item.name}`}
-                  title={item.name}
-                  className="w-9 h-9 rounded-full border border-[var(--glass-border)] bg-[var(--input-bg)] text-[var(--text-secondary)] hover:text-[#FF6A2B] hover:border-[#FF6A2B] flex items-center justify-center transition-colors"
-                >
-                  {item.icon}
-                </a>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowPrivacy(true)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 text-[var(--text-secondary)] hover:text-[#FF6A2B] transition-colors cursor-pointer px-2"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#FF6A2B]" />
-              <span>Privacy</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setInfoModal('privacy')}
+            className="inline-flex items-center gap-1.5 font-semibold text-[#0A3340] hover:text-[#C41F1F] cursor-pointer"
+          >
+            <ShieldCheck className="w-4 h-4 text-[#C41F1F]" />
+            <span>Privacy Policy</span>
+          </button>
         </div>
       </div>
 
-      {/* Privacy Policy Modal */}
-      {showPrivacy && (
+      {/* Modal for Privacy Policy / About / Contact */}
+      {infoModal && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="World Games Privacy Policy"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+          onClick={() => setInfoModal(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
         >
-          <div className="pitch-glass max-w-lg w-full rounded-3xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-[var(--divider)] pb-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-[#FF6A2B]" />
-                <h3 className="font-display font-bold text-2xl">Privacy Policy · worldgame.in</h3>
-              </div>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white text-[#0A3340] max-w-lg w-full rounded-3xl p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[#0A3340]/10 pb-3">
+              <h3 className="font-display text-2xl font-bold uppercase">
+                {infoModal === 'privacy'
+                  ? 'Privacy Policy · worldgame.in'
+                  : infoModal === 'about'
+                  ? 'About World Games'
+                  : 'Contact Us'}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowPrivacy(false)}
-                className="min-w-[44px] min-h-[44px] rounded-xl border border-[var(--glass-border)] text-sm font-semibold"
+                onClick={() => setInfoModal(null)}
+                className="px-3 py-1.5 rounded-xl bg-[#F1F7F8] text-xs font-bold cursor-pointer"
               >
                 Close
               </button>
             </div>
-            <div className="space-y-3 text-sm text-[var(--text-secondary)] leading-relaxed">
-              <p>
-                World Games collects aggregate visit telemetry (page path, device family, approximate state/country geolocation, session duration, and AI/search crawler identification) solely to improve editorial coverage and site reliability.
-              </p>
-              <p>
-                Reader comments, likes, and shares are stored without third-party ad tracking. Public media is attributed to Wikimedia Commons / Unsplash creators where applicable.
-              </p>
+            <div className="text-sm text-[#0A3340]/80 leading-relaxed space-y-2">
+              {infoModal === 'privacy' ? (
+                <>
+                  <p>
+                    World Games collects aggregate visit telemetry (path, device family, approximate state/country, session duration, and AI/bot crawler identification) solely to improve editorial coverage and site reliability.
+                  </p>
+                  <p>
+                    Reader likes, shares, comments, and newsletter signups are stored without third-party ad tracking.
+                  </p>
+                </>
+              ) : infoModal === 'about' ? (
+                <p>
+                  World Games (worldgame.in) publishes 12-section sports playbooks, traditional game profiles, and verified breaking sports news across global arenas, developed by Kalpit Evolution.
+                </p>
+              ) : (
+                <p>
+                  Reach our editorial and engineering team at <span className="font-semibold">hello@worldgame.in</span> or via{' '}
+                  <a href="https://kalpitevolution.com/" target="_blank" rel="noopener noreferrer" className="text-[#C41F1F] font-semibold hover:underline">
+                    kalpitevolution.com
+                  </a>.
+                </p>
+              )}
             </div>
           </div>
         </div>

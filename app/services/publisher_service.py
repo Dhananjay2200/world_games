@@ -7,19 +7,20 @@ handles multi-criteria combinatorial filtering, and serves sub-millisecond cache
 from datetime import datetime, date
 import json
 from typing import Any, Dict, List, Optional, Tuple
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy import desc, func
 from app.database.models import GameTopic, GameArticle, QualityEvaluation, AutomationState
 from app.services.cache_service import cache_service
 from app.utils.logging import logger
 
 
-def serialize_article(article: GameArticle) -> Dict[str, Any]:
+def serialize_article(article: GameArticle, include_content: bool = True) -> Dict[str, Any]:
     """
     Converts a SQLAlchemy GameArticle ORM object into a plain, JSON-safe dictionary.
     Prevents DetachedInstanceError across threads and enables safe RAM caching.
+    When include_content=False (used by list feeds), the heavy markdown body is omitted.
     """
-    return {
+    payload = {
         "id": article.id,
         "topic_id": article.topic_id,
         "article_type": article.article_type,
@@ -27,7 +28,6 @@ def serialize_article(article: GameArticle) -> Dict[str, Any]:
         "slug": article.slug,
         "meta_description": article.meta_description,
         "summary": article.summary,
-        "content": article.content,
         "category": article.category,
         "origin_region": article.origin_region,
         "origin_country": article.origin_country,
@@ -45,6 +45,9 @@ def serialize_article(article: GameArticle) -> Dict[str, Any]:
         "created_at": article.created_at.isoformat() if article.created_at else None,
         "updated_at": article.updated_at.isoformat() if article.updated_at else None,
     }
+    if include_content:
+        payload["content"] = article.content
+    return payload
 
 
 class PublisherService:
@@ -175,9 +178,12 @@ class PublisherService:
         search_query: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
+        include_content: bool = False,
     ) -> Tuple[List[GameArticle], int]:
         """Returns filtered, published game articles with combinatorial multi-filters."""
         query = self.db.query(GameArticle).filter(GameArticle.status == "PUBLISHED")
+        if not include_content:
+            query = query.options(defer(GameArticle.content))
 
         if article_type and article_type != "All":
             query = query.filter(GameArticle.article_type == article_type)
@@ -212,12 +218,13 @@ class PublisherService:
         search_query: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
+        include_content: bool = False,
     ) -> str:
         norm_search = (search_query or "").strip().lower()
         return (
             f"feed:type={article_type or 'All'}:cat={category or 'All'}"
             f":reg={region or 'All'}:dt={target_date or 'none'}:q={norm_search}"
-            f":lim={limit}:off={offset}"
+            f":lim={limit}:off={offset}:inc={int(include_content)}"
         )
 
     def fetch_and_cache_public_feed(
@@ -230,6 +237,7 @@ class PublisherService:
         search_query: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
+        include_content: bool = False,
     ) -> Tuple[bytes, str]:
         """Queries PostgreSQL on cache miss, serializes, stores in RAM+JSON cache, and returns (json_bytes, etag)."""
         articles, total = self.get_public_feed(
@@ -240,12 +248,13 @@ class PublisherService:
             search_query=search_query,
             limit=limit,
             offset=offset,
+            include_content=include_content,
         )
         payload = {
             "total": total,
             "limit": limit,
             "offset": offset,
-            "articles": [serialize_article(a) for a in articles],
+            "articles": [serialize_article(a, include_content=include_content) for a in articles],
         }
         etag = cache_service.set(cache_key, payload)
         json_bytes = cache_service._json_cache.get(cache_key) or json.dumps(payload, default=str).encode("utf-8")
