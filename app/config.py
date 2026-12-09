@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = ""
     JWT_SECRET_KEY: str = "worldgames-super-secret-admin-key-2026"
     JWT_ALGORITHM: str = "HS256"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 15  # 15 days
 
     # Public Reader Google Sign-In
     GOOGLE_CLIENT_ID: str = ""

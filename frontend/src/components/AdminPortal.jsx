@@ -42,10 +42,17 @@ import {
 } from '../services/api';
 
 export default function AdminPortal({ stats, onRefreshStats }) {
-  // Authentication State (never persisted across reloads; login required on every reload/logout)
+  // Authentication State (persisted for 15 days across reloads; cleared on Logout or 15-day expiry)
+  const ADMIN_SESSION_TTL_MS = 15 * 24 * 60 * 60 * 1000;
   const [token, setToken] = useState(() => {
     try {
+      const savedToken = localStorage.getItem('worldgames_admin_token');
+      const loginAt = Number(localStorage.getItem('worldgames_admin_login_at') || 0);
+      if (savedToken && loginAt > 0 && Date.now() - loginAt < ADMIN_SESSION_TTL_MS) {
+        return savedToken;
+      }
       localStorage.removeItem('worldgames_admin_token');
+      localStorage.removeItem('worldgames_admin_login_at');
     } catch {
       // ignore
     }
@@ -186,6 +193,12 @@ export default function AdminPortal({ stats, onRefreshStats }) {
       const data = await loginAdmin(cleanUser, cleanPass);
       const authToken = data.access_token || data.token;
       if (authToken) {
+        try {
+          localStorage.setItem('worldgames_admin_token', authToken);
+          localStorage.setItem('worldgames_admin_login_at', String(Date.now()));
+        } catch {
+          // ignore
+        }
         setToken(authToken);
         setUsername('');
         setPassword('');
@@ -209,6 +222,7 @@ export default function AdminPortal({ stats, onRefreshStats }) {
     setAuthError('');
     try {
       localStorage.removeItem('worldgames_admin_token');
+      localStorage.removeItem('worldgames_admin_login_at');
     } catch {
       // ignore
     }
