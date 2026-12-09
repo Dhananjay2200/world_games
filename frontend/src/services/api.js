@@ -248,3 +248,12 @@ export async function logoutReader() {
     // ignore
   }
 }
+
+export async function sendFooterContactMail(email, message = '') {
+  return requestJson('/api/v1/auth/contact', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, message }),
+  });
+}

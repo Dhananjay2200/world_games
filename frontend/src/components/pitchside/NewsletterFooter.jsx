@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowRight, ArrowUpRight, Globe2, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Globe2, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
+import { sendFooterContactMail } from '../../services/api';
 
 const SOCIAL_LINKS = [
   {
@@ -43,7 +44,10 @@ const SOCIAL_LINKS = [
 
 export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome }) {
   const [email, setEmail] = useState('');
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [statusError, setStatusError] = useState(false);
   const [infoModal, setInfoModal] = useState(null);
   const currentYear = new Date().getFullYear();
 
@@ -52,11 +56,23 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
     : ['Team Sports', 'Combat Sports', 'Racquet Sports', 'Board & Strategy', 'Traditional Games', 'Athletics']
   );
 
-  const handleSubscribe = (e) => {
+  const handleSubscribe = async (e) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setStatusMsg('Subscribed! Daily sports playbooks & news will arrive at 07:00 IST.');
-    setEmail('');
+    if (!email.trim() || sending) return;
+    setSending(true);
+    setStatusMsg('');
+    setStatusError(false);
+    try {
+      await sendFooterContactMail(email.trim(), message.trim());
+      setStatusMsg('Sent! Your message has been delivered.');
+      setEmail('');
+      setMessage('');
+    } catch (err) {
+      setStatusError(true);
+      setStatusMsg(err.message || 'Could not send email right now.');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
@@ -169,29 +185,40 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
             </h3>
             <div className="bg-[var(--input-bg)] rounded-2xl p-4 border border-[var(--glass-border)] space-y-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                PLAYBOOKS &amp; NEWS IN YOUR INBOX
+                SEND US A MAIL
               </div>
-              <form onSubmit={handleSubscribe} className="flex items-center gap-2">
-                <label htmlFor="wg-footer-email" className="sr-only">Your email</label>
+              <form onSubmit={handleSubscribe} className="space-y-2.5">
                 <input
-                  id="wg-footer-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Your email"
-                  className="flex-1 min-w-0 h-10 px-4 rounded-full bg-[#070a18]/80 border border-[var(--glass-border)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#FF6A2B]"
+                  type="text"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Your message (optional)"
+                  aria-label="Your message"
+                  className="w-full h-9 px-3.5 rounded-xl bg-[#070a18]/80 border border-[var(--glass-border)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#FF6A2B]"
                 />
-                <button
-                  type="submit"
-                  aria-label="Subscribe"
-                  className="w-10 h-10 rounded-full bg-[#FF6A2B] hover:bg-[#ff7d47] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <label htmlFor="wg-footer-email" className="sr-only">Your email</label>
+                  <input
+                    id="wg-footer-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Your email"
+                    className="flex-1 min-w-0 h-10 px-4 rounded-full bg-[#070a18]/80 border border-[var(--glass-border)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#FF6A2B]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    aria-label="Send mail"
+                    className="w-10 h-10 rounded-full bg-[#FF6A2B] hover:bg-[#ff7d47] disabled:opacity-60 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  >
+                    {sending ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </div>
               </form>
               {statusMsg && (
-                <p className="text-xs font-medium text-[#10B981]">{statusMsg}</p>
+                <p className={`text-xs font-medium ${statusError ? 'text-rose-400' : 'text-[#10B981]'}`}>{statusMsg}</p>
               )}
             </div>
           </div>

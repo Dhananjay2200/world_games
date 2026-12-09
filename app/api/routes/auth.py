@@ -337,3 +337,56 @@ def reader_logout(response: Response):
     cookie_domain = cfg.COOKIE_DOMAIN if cfg.APP_ENV == "production" and cfg.COOKIE_DOMAIN else None
     response.delete_cookie(key=READER_COOKIE_NAME, domain=cookie_domain, path="/")
     return {"status": "logged_out"}
+
+
+class ContactMailRequest(BaseModel):
+    email: str
+    message: str = ""
+
+
+@router.post("/contact")
+def send_footer_contact_mail(req: ContactMailRequest):
+    import smtplib
+    from email.message import EmailMessage
+
+    cfg = Settings()
+    sender_email = (req.email or "").strip()
+    if len(sender_email) > 320 or "@" not in sender_email:
+        raise HTTPException(status_code=422, detail="Please enter a valid email address.")
+
+    host = (cfg.SMTP_HOST or "").strip()
+    smtp_user = (cfg.SMTP_USERNAME or "").strip()
+    smtp_pass = (cfg.SMTP_PASSWORD or "").strip()
+    from_addr = (cfg.SMTP_FROM_EMAIL or smtp_user).strip()
+    to_addr = (cfg.CONTACT_TO_EMAIL or from_addr or smtp_user).strip()
+
+    if not host or not from_addr or not to_addr:
+        raise HTTPException(
+            status_code=503,
+            detail="Mail service is not configured yet (set SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, CONTACT_TO_EMAIL in .env).",
+        )
+
+    msg = EmailMessage()
+    msg["Subject"] = f"[World Games] Reader message from {sender_email}"
+    msg["From"] = from_addr
+    msg["To"] = to_addr
+    msg["Reply-To"] = sender_email
+    body_text = (req.message or "").strip() or "(No message text provided — reader submitted their email in the footer.)"
+    msg.set_content(
+        f"Site: World Games ({cfg.SITE_URL})\n"
+        f"From Email: {sender_email}\n"
+        f"Sent At (UTC): {datetime.utcnow().isoformat()}Z\n\n"
+        f"Message:\n{body_text}\n"
+    )
+
+    try:
+        with smtplib.SMTP(host, cfg.SMTP_PORT, timeout=15) as server:
+            if cfg.SMTP_USE_TLS:
+                server.starttls()
+            if smtp_user and smtp_pass:
+                server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Could not send email right now. Please try again.") from exc
+
+    return {"status": "sent", "to": to_addr}
