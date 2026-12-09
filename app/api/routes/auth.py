@@ -8,13 +8,14 @@ import threading
 import time
 from datetime import datetime, timedelta
 from typing import Dict, Optional, Tuple
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer
 import jwt
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
-from app.database.session import SessionLocal
-from app.database.models import SystemSetting
+from app.database.session import SessionLocal, get_db
+from app.database.models import ReaderUser, SystemSetting
 from app.utils.logging import logger
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -217,3 +218,122 @@ def login(req: LoginRequest, request: Request):
 @router.get("/verify")
 def verify_token(payload: dict = Depends(require_admin)):
     return {"status": "authenticated", "user": payload.get("sub"), "role": payload.get("role")}
+
+
+# ==============================================================================
+# PUBLIC READER GOOGLE SIGN-IN
+# ==============================================================================
+
+READER_COOKIE_NAME = "worldgames_reader_session"
+
+
+class GoogleLoginRequest(BaseModel):
+    credential: str
+
+
+def _verify_google_id_token(credential: str, client_id: str) -> dict:
+    try:
+        from google.auth.transport import requests as google_requests
+        from google.oauth2 import id_token
+
+        return id_token.verify_oauth2_token(
+            credential, google_requests.Request(), client_id
+        )
+    except ImportError:
+        import requests as http_requests
+
+        resp = http_requests.get(
+            "https://oauth2.googleapis.com/tokeninfo",
+            params={"id_token": credential},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            raise ValueError("Invalid Google token")
+        claims = resp.json()
+        if claims.get("aud") != client_id:
+            raise ValueError("Token audience mismatch")
+        if str(claims.get("email_verified")).lower() != "true":
+            raise ValueError("Email not verified")
+        claims["email_verified"] = True
+        return claims
+
+
+def _set_reader_session(response: Response, user: ReaderUser, cfg: Settings) -> Dict[str, str]:
+    expire = datetime.utcnow() + timedelta(minutes=cfg.JWT_ACCESS_TOKEN_EXPIRE_MINUTES)
+    token = jwt.encode(
+        {"sub": user.email, "role": "READER", "user_id": user.id, "exp": expire},
+        cfg.JWT_SECRET_KEY,
+        algorithm=cfg.JWT_ALGORITHM,
+    )
+    cookie_domain = cfg.COOKIE_DOMAIN if cfg.APP_ENV == "production" and cfg.COOKIE_DOMAIN else None
+    response.set_cookie(
+        key=READER_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        secure=cfg.cookie_secure_flag,
+        samesite=cfg.COOKIE_SAMESITE,
+        domain=cookie_domain,
+        max_age=cfg.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+    return {"email": user.email, "name": user.name or ""}
+
+
+@router.get("/google/config")
+def google_auth_config():
+    cfg = Settings()
+    return {"client_id": cfg.GOOGLE_CLIENT_ID or ""}
+
+
+@router.post("/google")
+def google_login(req: GoogleLoginRequest, response: Response, db: Session = Depends(get_db)):
+    cfg = Settings()
+    if not cfg.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured yet (set GOOGLE_CLIENT_ID in .env).")
+    try:
+        claims = _verify_google_id_token(req.credential, cfg.GOOGLE_CLIENT_ID)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Google sign-in could not be verified.") from exc
+
+    email = (claims.get("email") or "").strip().lower()
+    if not email or not claims.get("email_verified") or not claims.get("sub"):
+        raise HTTPException(status_code=401, detail="Google account email is not verified.")
+
+    user = db.query(ReaderUser).filter(ReaderUser.email == email).first()
+    if not user:
+        user = ReaderUser(email=email, name=claims.get("name"), google_sub=claims["sub"])
+        db.add(user)
+    elif user.google_sub and user.google_sub != claims["sub"]:
+        raise HTTPException(status_code=409, detail="This email is linked to a different Google account.")
+    else:
+        user.google_sub = claims["sub"]
+        user.name = user.name or claims.get("name")
+    db.commit()
+    db.refresh(user)
+    return {"user": _set_reader_session(response, user, cfg)}
+
+
+@router.get("/reader/me")
+def reader_me(request: Request, db: Session = Depends(get_db)):
+    cfg = Settings()
+    token = request.cookies.get(READER_COOKIE_NAME)
+    if not token:
+        raise HTTPException(status_code=401, detail="Not signed in.")
+    try:
+        claims = jwt.decode(token, cfg.JWT_SECRET_KEY, algorithms=[cfg.JWT_ALGORITHM])
+        if claims.get("role") != "READER":
+            raise jwt.InvalidTokenError()
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=401, detail="Session expired.") from exc
+    user = db.query(ReaderUser).filter(ReaderUser.id == claims.get("user_id")).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Session expired.")
+    return {"email": user.email, "name": user.name or ""}
+
+
+@router.post("/reader/logout")
+def reader_logout(response: Response):
+    cfg = Settings()
+    cookie_domain = cfg.COOKIE_DOMAIN if cfg.APP_ENV == "production" and cfg.COOKIE_DOMAIN else None
+    response.delete_cookie(key=READER_COOKIE_NAME, domain=cookie_domain, path="/")
+    return {"status": "logged_out"}

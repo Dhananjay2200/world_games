@@ -212,3 +212,39 @@ export async function getTrafficAnalytics(token, days = 30, limit = 80) {
     headers: { Authorization: `Bearer ${token}` },
   });
 }
+
+/**
+ * Public Reader Google Sign-In
+ */
+export async function getGoogleAuthConfig() {
+  return requestJson('/api/v1/auth/google/config', { cache: 'no-store' });
+}
+
+export async function loginReaderWithGoogle(credential) {
+  return requestJson('/api/v1/auth/google', {
+    method: 'POST',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ credential }),
+  });
+}
+
+export async function getReaderSession() {
+  return requestJson('/api/v1/auth/reader/me', {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+}
+
+export async function logoutReader() {
+  try {
+    await requestJson('/api/v1/auth/reader/logout', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+    });
+  } catch {
+    // ignore
+  }
+}

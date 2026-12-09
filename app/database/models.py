@@ -138,3 +138,14 @@ class AutomationState(Base):
     next_run_at = Column(DateTime, nullable=True)
     interval_seconds = Column(Integer, default=300)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ReaderUser(Base):
+    """Public reader signed in with Google Mail ID."""
+    __tablename__ = "reader_users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    email = Column(String(320), unique=True, nullable=False, index=True)
+    name = Column(String(160), nullable=True)
+    google_sub = Column(String(120), unique=True, nullable=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

@@ -8,6 +8,8 @@ import {
   likeArticle,
   unlikeArticle,
   trackVisit,
+  getReaderSession,
+  logoutReader,
 } from './services/api';
 import { SAMPLE_STORIES } from './data/pitchsideData';
 import Navbar from './components/pitchside/Navbar';
@@ -15,6 +17,7 @@ import Hero from './components/pitchside/Hero';
 import CatalogGrid from './components/pitchside/CatalogGrid';
 import NewsletterFooter from './components/pitchside/NewsletterFooter';
 import ShareModal from './components/pitchside/ShareModal';
+import ReaderLoginModal from './components/pitchside/ReaderLoginModal';
 const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
@@ -76,6 +79,8 @@ export default function App() {
   const [stats, setStats] = useState(null);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
+  const [reader, setReader] = useState(null);
+  const [readerLoginOpen, setReaderLoginOpen] = useState(false);
   const [likedMap, setLikedMap] = useState(() => {
     const map = {};
     for (let i = 0; i < localStorage.length; i++) {
@@ -109,6 +114,20 @@ export default function App() {
   const handleSharedUpdate = (articleId, nextShares) => {
     setArticles((prev) => prev.map((a) => (a.id === articleId ? { ...a, shares_count: nextShares } : a)));
   };
+
+  useEffect(() => {
+    getReaderSession().then(setReader).catch(() => {});
+  }, []);
+
+  const handleReaderLogin = useCallback((user) => {
+    setReader(user);
+    setReaderLoginOpen(false);
+  }, []);
+
+  const handleReaderLogout = useCallback(async () => {
+    await logoutReader();
+    setReader(null);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setShowScrollTop((window.scrollY || 0) > 360);
@@ -384,6 +403,9 @@ export default function App() {
           catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
         }}
         onGoHome={resetAllFilters}
+        reader={reader}
+        onOpenLogin={() => setReaderLoginOpen(true)}
+        onLogoutReader={handleReaderLogout}
       />
 
       {route.view === 'article' ? (
@@ -490,6 +512,12 @@ export default function App() {
           onShared={handleSharedUpdate}
         />
       )}
+
+      <ReaderLoginModal
+        open={readerLoginOpen}
+        onClose={() => setReaderLoginOpen(false)}
+        onSuccess={handleReaderLogin}
+      />
     </div>
   );
 }

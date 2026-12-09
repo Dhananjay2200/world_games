@@ -4,7 +4,7 @@ Loads environment variables and provides validated system settings for WorldGame
 """
 
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -71,6 +71,18 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "worldgames-super-secret-admin-key-2026"
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+
+    # Public Reader Google Sign-In
+    GOOGLE_CLIENT_ID: str = ""
+    COOKIE_DOMAIN: str = ".worldgame.in"
+    COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
+    COOKIE_SECURE: Optional[bool] = None
+
+    @property
+    def cookie_secure_flag(self) -> bool:
+        if self.COOKIE_SECURE is not None:
+            return bool(self.COOKIE_SECURE)
+        return self.APP_ENV == "production"
 
     model_config = SettingsConfigDict(
         env_file=".env",

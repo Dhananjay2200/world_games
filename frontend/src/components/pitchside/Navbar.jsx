@@ -22,6 +22,9 @@ export default function Navbar({
   setSearchQuery,
   onSearchSubmit,
   onGoHome,
+  reader = null,
+  onOpenLogin,
+  onLogoutReader,
 }) {
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -174,6 +177,25 @@ export default function Navbar({
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B]"
               >
                 <Search className="w-4 h-4" />
+              </button>
+            )}
+
+            {reader ? (
+              <button
+                type="button"
+                onClick={onLogoutReader}
+                title={`Signed in as ${reader.email} (click to sign out)`}
+                className="min-h-[40px] px-3.5 rounded-xl border border-[#FF6A2B]/60 bg-[#FF6A2B]/15 text-xs font-semibold text-white hover:bg-[#FF6A2B]/25 transition-colors truncate max-w-[140px]"
+              >
+                {reader.name || reader.email.split('@')[0]}
+              </button>
+            ) : onOpenLogin && (
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#FF6A2B] hover:bg-[#ff7d47] text-xs font-semibold text-white transition-colors whitespace-nowrap"
+              >
+                Sign in
               </button>
             )}
           </div>
