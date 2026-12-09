@@ -42,14 +42,13 @@ import {
 } from '../services/api';
 
 export default function AdminPortal({ stats, onRefreshStats }) {
-  // Authentication State (never persisted across reloads; login required on every reload/logout)
+  // Authentication State (persisted across reloads until explicit Logout or token invalidation)
   const [token, setToken] = useState(() => {
     try {
-      localStorage.removeItem('worldgames_admin_token');
+      return localStorage.getItem('worldgames_admin_token') || '';
     } catch {
-      // ignore
+      return '';
     }
-    return '';
   });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -185,6 +184,11 @@ export default function AdminPortal({ stats, onRefreshStats }) {
       const data = await loginAdmin(cleanUser, cleanPass);
       const authToken = data.access_token || data.token;
       if (authToken) {
+        try {
+          localStorage.setItem('worldgames_admin_token', authToken);
+        } catch {
+          // ignore
+        }
         setToken(authToken);
         setUsername('');
         setPassword('');
