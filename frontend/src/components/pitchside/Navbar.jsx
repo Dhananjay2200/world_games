@@ -223,14 +223,14 @@ export default function Navbar({
               </button>
             )}
 
-            {reader ? (
+            {reader && (reader.name || reader.email) ? (
               <button
                 type="button"
                 onClick={onLogoutReader}
-                title={`Signed in as ${reader.email} (click to sign out)`}
+                title={`Signed in as ${reader.email || reader.name} (click to sign out)`}
                 className="min-h-[40px] px-3.5 rounded-[12px] border border-[#7C3AED]/60 bg-[#7C3AED]/20 text-xs font-semibold text-[var(--wg-text)] hover:bg-[#7C3AED]/30 transition-colors truncate max-w-[140px] cursor-pointer"
               >
-                {reader.name || reader.email.split('@')[0]}
+                {reader.name || (reader.email || '').split('@')[0]}
               </button>
             ) : (
               onOpenLogin && (
