@@ -18,6 +18,8 @@ import CatalogGrid from './components/pitchside/CatalogGrid';
 import NewsletterFooter from './components/pitchside/NewsletterFooter';
 import ShareModal from './components/pitchside/ShareModal';
 import ReaderLoginModal from './components/pitchside/ReaderLoginModal';
+import GameBlocksSection from './components/pitchside/GameBlocksSection';
+import BrandLoader from './components/BrandLoader';
 const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
@@ -49,12 +51,25 @@ function getSessionId() {
 
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem('wg_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
 
-  // Locked night-match dark theme
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', 'dark');
-    localStorage.setItem('pitchside_theme', 'dark');
-  }, []);
+    if (route.view === 'admin') return;
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('wg_theme', theme);
+    } catch {
+      // ignore
+    }
+  }, [theme, route.view]);
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   // Taxonomy & Filters (Playbooks & Game News only)
   const [categories, setCategories] = useState([]);
@@ -314,38 +329,9 @@ export default function App() {
   // Admin Console Route
   if (route.view === 'admin') {
     return (
-      <div className="min-h-screen bg-[#0B0E14] text-[#F3F4F6] flex flex-col">
-        <header className="sticky top-0 z-40 border-b border-[#232A38] bg-[#0B0E14]/90 backdrop-blur-xl">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#7C3AED]/20 border border-[#7C3AED]/50 flex items-center justify-center">
-                <Shield className="w-4 h-4 text-[#7C3AED]" />
-              </div>
-              <div>
-                <span className="font-display font-bold text-base text-[#F3F4F6]">
-                  World Games · worldgame.in Admin
-                </span>
-                <p className="text-[11px] text-[#9CA3AF]">Editorial, Comments & AI Traffic Desk</p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#151A23] border border-[#232A38] text-xs font-display font-semibold text-[#F3F4F6] hover:border-[#10B981]/60 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#10B981]" />
-              Back to World Games
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-8">
-          <Suspense fallback={<div className="py-16 text-center text-sm text-[#9CA3AF]">Loading Admin Console…</div>}>
-            <AdminPortal stats={stats} onRefreshStats={loadStats} />
-          </Suspense>
-        </main>
-      </div>
+      <Suspense fallback={<div className="min-h-screen bg-[#0B0E17] flex items-center justify-center"><BrandLoader label="Loading World Game Admin…" /></div>}>
+        <AdminPortal stats={stats} onRefreshStats={loadStats} onBackToSite={() => navigate('/')} />
+      </Suspense>
     );
   }
 
@@ -406,16 +392,18 @@ export default function App() {
         reader={reader}
         onOpenLogin={() => setReaderLoginOpen(true)}
         onLogoutReader={handleReaderLogout}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       {route.view === 'article' ? (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-20">
           {detailLoading ? (
-            <ArticleDetailSkeleton />
+            <BrandLoader label="Loading article…" />
           ) : detailError ? (
             <ApiErrorState message={detailError} onRetry={() => loadArticleDetail(route.slug)} />
           ) : (
-            <Suspense fallback={<ArticleDetailSkeleton />}>
+            <Suspense fallback={<BrandLoader label="Loading article…" />}>
               <ArticleDetail
                 article={activeArticle}
                 onBack={() => navigate('/')}
@@ -430,9 +418,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('/')}
-              className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-xl pitch-glass text-sm font-semibold hover:border-[#FF6A2B] transition-colors"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-[12px] wg-surface text-sm font-semibold hover:border-[#7C3AED] transition-colors cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4 text-[#FF6A2B]" />
+              <ArrowLeft className="w-4 h-4 text-[#7C3AED]" />
               <span>Back to Home</span>
             </button>
           </div>
@@ -480,6 +468,16 @@ export default function App() {
               heading={catalogHeading}
             />
           </div>
+
+          <GameBlocksSection
+            articles={articles}
+            onSelectArticle={openStory}
+            onQuickSearch={(q) => {
+              setSearchQuery(q);
+              setAppliedSearch(q);
+              catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          />
         </main>
       )}
 
@@ -489,7 +487,7 @@ export default function App() {
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="Scroll back to top"
           title="Back to top"
-          className="fixed bottom-20 md:bottom-6 right-5 z-40 w-11 h-11 rounded-full bg-[#FF6A2B] hover:bg-[#ff7d47] text-white shadow-lg flex items-center justify-center transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="fixed bottom-20 md:bottom-6 right-5 z-40 w-11 h-11 rounded-full bg-[#7C3AED] hover:brightness-110 text-white shadow-lg flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
         >
           <ArrowUp className="w-5 h-5" />
         </button>
@@ -503,6 +501,7 @@ export default function App() {
         }}
         onOpenAll={() => navigate('/catalog')}
         onGoHome={resetAllFilters}
+        theme={theme}
       />
 
       {shareTarget && (

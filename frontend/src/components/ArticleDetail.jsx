@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -6,6 +6,9 @@ import {
   Clock,
   MapPin,
   Calendar,
+  ChevronDown,
+  List,
+  Sparkles,
   Tag,
   ShieldCheck,
   Heart,
@@ -178,6 +181,26 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
     };
   }, [article?.id, article?.category]);
 
+  const [openFaq, setOpenFaq] = useState(0);
+
+  const tocHeadings = useMemo(() => {
+    const md = article?.content || '';
+    const matches = md.match(/^##\s+(.+)$/gm) || [];
+    return matches.map((line, i) => ({
+      id: `wg-sec-${i}`,
+      text: line.replace(/^##\s+/, '').trim(),
+    }));
+  }, [article?.content]);
+
+  const keyTakeaways = useMemo(() => {
+    if (Array.isArray(article?.key_takeaways) && article.key_takeaways.length) return article.key_takeaways;
+    return tocHeadings.slice(0, 4).map((h) => h.text);
+  }, [article?.key_takeaways, tocHeadings]);
+
+  const faqList = useMemo(() => (Array.isArray(article?.faq) ? article.faq : []), [article?.faq]);
+  const isAiImage = Boolean(article?.ai_image || article?.aiImage);
+  const articleCode = article?.article_code || article?.articleCode || null;
+
   if (!article) return null;
 
   const badge = getTagBadgeStyle(article);
@@ -187,24 +210,25 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
   return (
     <div className="pb-20">
       {/* Top Fixed Electric Violet Reading Progress Bar */}
-      <div className="fixed top-0 left-0 right-0 z-50 h-1 bg-[#151A23]/80">
+      <div className="fixed top-0 left-0 right-0 z-50 h-1 bg-[var(--wg-surface)]">
         <div
-          className="h-full bg-[#7C3AED] shadow-[0_0_12px_rgba(124,58,237,0.8)] transition-[width] duration-75"
+          className="h-full bg-gradient-to-r from-[#7C3AED] to-[#A3E635] transition-[width] duration-75"
           style={{ width: `${scrollProgress}%` }}
         />
       </div>
 
-      {/* Distraction-Free Max-W-3XL Dark-Mode Reader */}
-      <article className="max-w-3xl mx-auto">
+      {/* Article Reader + Desktop Sticky TOC */}
+      <div className="max-w-6xl mx-auto lg:grid lg:grid-cols-[1fr_240px] lg:items-start lg:gap-8">
+      <article className="min-w-0">
         {/* Back Button */}
         <div className="mb-6">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#151A23] border border-[#232A38] text-xs font-display font-semibold text-[#9CA3AF] hover:text-[#F3F4F6] hover:border-[#7C3AED]/60 transition-all"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[12px] bg-[var(--wg-surface)] border border-[var(--wg-border)] text-xs font-semibold text-[var(--wg-muted)] hover:text-[var(--wg-text)] hover:border-[#7C3AED]/60 transition-all cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 text-[#7C3AED]" />
-            Back to World Games
+            Back to World Game
           </button>
         </div>
 
@@ -226,13 +250,13 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
         </div>
 
         {/* Headline */}
-        <h1 className="font-display text-3xl sm:text-4xl md:text-[42px] font-bold text-[#F3F4F6] leading-[1.15] tracking-tight">
+        <h1 className="font-display text-3xl sm:text-4xl md:text-[42px] font-bold text-[var(--wg-text)] leading-[1.12] tracking-tight">
           {article.title}
         </h1>
 
         {/* Sub-meta strip */}
-        <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-[#9CA3AF] pb-6 border-b border-[#232A38]">
-          <span className="inline-flex items-center gap-1.5 text-[#10B981] font-medium">
+        <div className="mt-4 flex flex-wrap items-center gap-4 text-xs text-[var(--wg-muted)] pb-6 border-b border-[var(--wg-border)]">
+          <span className="inline-flex items-center gap-1.5 text-[#7C3AED] font-semibold">
             <Clock className="w-3.5 h-3.5" />
             {article.reading_time_minutes || 6} min read
           </span>
@@ -243,16 +267,31 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
             </span>
           )}
           <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#10B981]" />
-            World Games Verified Desk
+            <ShieldCheck className="w-3.5 h-3.5 text-[#A3E635]" />
+            World Game Desk
           </span>
         </div>
 
         {/* Lead Summary */}
         {article.summary && (
-          <p className="mt-6 text-base sm:text-lg text-[#F3F4F6]/90 leading-relaxed border-l-4 border-[#7C3AED] pl-4 py-1 bg-[#151A23]/50 rounded-r-xl">
+          <p className="mt-6 text-base sm:text-lg text-[var(--wg-text)]/90 leading-relaxed border-l-4 border-[#7C3AED] pl-4 py-2 bg-[var(--wg-surface)] rounded-r-[12px]">
             {article.summary}
           </p>
+        )}
+
+        {/* Key Takeaways Box */}
+        {keyTakeaways.length > 0 && (
+          <div className="mt-6 rounded-[12px] border border-[#7C3AED]/30 bg-[#7C3AED]/10 p-5">
+            <h2 className="font-display text-sm font-bold flex items-center gap-2 text-[var(--wg-text)] mb-2.5">
+              <Sparkles className="w-4 h-4 text-[#A3E635]" />
+              Key Takeaways
+            </h2>
+            <ul className="list-disc pl-5 space-y-1 text-sm text-[var(--wg-text)]/90">
+              {keyTakeaways.map((k, idx) => (
+                <li key={idx}>{k}</li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {/* Crisp Media Container */}
@@ -430,7 +469,7 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
               <button
                 type="submit"
                 disabled={submittingComment}
-                className="min-h-[44px] px-5 rounded-xl bg-[#FF6A2B] hover:bg-[#ff7d47] text-white text-sm font-semibold disabled:opacity-60"
+                className="min-h-[44px] px-5 rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
               >
                 {submittingComment ? 'Posting...' : 'Post Comment'}
               </button>
@@ -453,39 +492,97 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
           )}
         </section>
 
-        {/* Tags List */}
-        {keywords.length > 0 && (
-          <div className="mt-10 pt-6 border-t border-[#232A38]">
-            <div className="flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-[#9CA3AF] mb-3">
-              <Tag className="w-3.5 h-3.5 text-[#7C3AED]" />
-              <span>Topics & Tags</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {keywords.map((kw, idx) => (
-                <span
-                  key={idx}
-                  className="px-3 py-1 rounded-lg text-xs font-medium bg-[#151A23] border border-[#232A38] text-[#9CA3AF] hover:text-[#F3F4F6] hover:border-[#7C3AED]/50 transition-colors"
+        {/* FAQ Accordion */}
+        {faqList.length > 0 && (
+          <section className="mt-10 pt-6 border-t border-[var(--wg-border)] space-y-3">
+            <h2 className="font-display text-lg font-bold text-[var(--wg-text)]">FAQ</h2>
+            {faqList.map((f, idx) => (
+              <div key={idx} className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setOpenFaq(openFaq === idx ? -1 : idx)}
+                  className="w-full px-4 py-3 text-left text-sm font-semibold flex items-center justify-between cursor-pointer"
                 >
-                  #{kw}
-                </span>
-              ))}
-            </div>
+                  <span>{f.q || f.question}</span>
+                  <ChevronDown className={`w-4 h-4 text-[#7C3AED] transition-transform ${openFaq === idx ? 'rotate-180' : ''}`} />
+                </button>
+                {openFaq === idx && (
+                  <div className="px-4 pb-3 text-sm text-[var(--wg-muted)]">{f.a || f.answer}</div>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+
+        {/* Tags & Article Code */}
+        {(keywords.length > 0 || articleCode || isAiImage) && (
+          <div className="mt-10 pt-6 border-t border-[var(--wg-border)] space-y-3">
+            {isAiImage && (
+              <p className="text-xs font-semibold text-[#7C3AED]">Image note: AI-generated illustration</p>
+            )}
+            {articleCode && (
+              <p className="text-xs font-mono text-[var(--wg-muted)]">Article code: {articleCode}</p>
+            )}
+            {keywords.length > 0 && (
+              <>
+                <div className="flex items-center gap-2 text-xs font-display font-bold uppercase tracking-wider text-[var(--wg-muted)]">
+                  <Tag className="w-3.5 h-3.5 text-[#7C3AED]" />
+                  <span>Topics & Tags</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {keywords.map((kw, idx) => (
+                    <span
+                      key={idx}
+                      className="px-3 py-1 rounded-[12px] text-xs font-medium bg-[var(--wg-surface)] border border-[var(--wg-border)] text-[var(--wg-muted)]"
+                    >
+                      #{kw}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         )}
       </article>
 
-      {/* "More in Gaming" Related Stories Section */}
+      {/* Desktop Sticky Table of Contents */}
+      {tocHeadings.length > 0 && (
+        <aside className="hidden lg:block lg:sticky lg:top-24 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4 space-y-2.5">
+          <h2 className="font-display text-xs font-bold flex items-center gap-1.5 text-[#7C3AED]">
+            <List className="w-3.5 h-3.5" /> On This Page
+          </h2>
+          <ul className="space-y-2 text-xs">
+            {tocHeadings.map((h) => (
+              <li key={h.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = Array.from(document.querySelectorAll('article h2')).find((n) => n.textContent?.trim() === h.text);
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="text-left text-[var(--wg-muted)] hover:text-[var(--wg-text)] cursor-pointer line-clamp-2"
+                >
+                  {h.text}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
+      </div>
+
+      {/* Related Stories Section */}
       {relatedArticles.length > 0 && (
-        <section className="max-w-7xl mx-auto mt-16 pt-10 border-t border-[#232A38] space-y-6">
+        <section className="max-w-7xl mx-auto mt-16 pt-10 border-t border-[var(--wg-border)] space-y-6">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F3F4F6] flex items-center gap-2.5">
-              <span className="w-1.5 h-6 rounded-full bg-[#10B981]" />
-              More on Pitchside
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--wg-text)] flex items-center gap-2.5">
+              <span className="w-1.5 h-6 rounded-full bg-[#A3E635]" />
+              More on World Game
             </h2>
             <button
               type="button"
               onClick={onBack}
-              className="text-xs font-display font-semibold text-[#7C3AED] hover:text-[#A78BFA]"
+              className="text-xs font-display font-semibold text-[#7C3AED] hover:underline cursor-pointer"
             >
               View All Stories →
             </button>
