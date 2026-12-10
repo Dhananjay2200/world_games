@@ -22,12 +22,33 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
   const [dateFilter, setDateFilter] = useState('');
 
   const summary = trafficData?.summary || {};
-  const bySource = Array.isArray(trafficData?.by_source) ? trafficData.by_source : [];
+  const bySource = Array.isArray(trafficData?.by_source)
+    ? trafficData.by_source
+    : Array.isArray(trafficData?.sources)
+      ? trafficData.sources
+      : [];
   const allRecent = Array.isArray(trafficData?.recent_visits)
     ? trafficData.recent_visits
     : Array.isArray(trafficData?.recent_events)
       ? trafficData.recent_events
       : [];
+
+  const totalVisits = summary.total_visits ?? trafficData?.total_visits ?? allRecent.length;
+  const aiReferrals =
+    summary.ai_referrals ??
+    bySource.filter((s) => (s.source_type || '').toLowerCase() === 'ai_search').reduce((sum, s) => sum + (s.count || 0), 0);
+  const aiBots =
+    summary.ai_crawlers ??
+    bySource.filter((s) => (s.source_type || '').toLowerCase() === 'ai_crawler').reduce((sum, s) => sum + (s.count || 0), 0);
+  const searchBots =
+    summary.search_crawlers ??
+    bySource.filter((s) => (s.source_type || '').toLowerCase() === 'search_crawler').reduce((sum, s) => sum + (s.count || 0), 0);
+  const avgDurationSec = useMemo(() => {
+    if (summary.avg_duration_seconds != null) return summary.avg_duration_seconds;
+    const withDur = allRecent.filter((r) => Number(r.duration_seconds || 0) > 0);
+    if (!withDur.length) return 0;
+    return Math.round(withDur.reduce((sum, r) => sum + Number(r.duration_seconds || 0), 0) / withDur.length);
+  }, [summary.avg_duration_seconds, allRecent]);
 
   const recent = useMemo(() => {
     if (!dateFilter) return allRecent;
@@ -102,7 +123,7 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
   }, [view, recent]);
 
   const exportCsv = () => {
-    const csv = `Metric,Value\nTotal Visits,${summary.total_visits ?? 0}\nAI Referrals,${summary.ai_referrals ?? 0}\nAI Crawlers,${summary.ai_crawlers ?? 0}\nAvg Duration,${summary.avg_duration_seconds ?? 0}`;
+    const csv = `Metric,Value\nTotal Visits,${totalVisits}\nAI Referrals,${aiReferrals}\nAI & Search Bots,${aiBots + searchBots}\nAvg Duration,${avgDurationSec}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -164,10 +185,10 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Total Visits</p><p className="mt-1 font-display text-2xl font-bold">{summary.total_visits ?? 0}</p></div>
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI Referrals</p><p className="mt-1 font-display text-2xl font-bold text-[#A3E635]">{summary.ai_referrals ?? 0}</p></div>
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI &amp; Search Bots</p><p className="mt-1 font-display text-2xl font-bold">{(summary.ai_crawlers ?? 0) + (summary.search_crawlers ?? 0)}</p></div>
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Avg Duration</p><p className="mt-1 font-display text-2xl font-bold">{summary.avg_duration_seconds ?? 0}s</p></div>
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Total Visits</p><p className="mt-1 font-display text-2xl font-bold">{totalVisits}</p></div>
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI Referrals</p><p className="mt-1 font-display text-2xl font-bold text-[#A3E635]">{aiReferrals}</p></div>
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI &amp; Search Bots</p><p className="mt-1 font-display text-2xl font-bold">{aiBots + searchBots}</p></div>
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Avg Duration</p><p className="mt-1 font-display text-2xl font-bold">{avgDurationSec}s</p></div>
       </div>
 
       {/* AI Tools & Bot Fetch Breakdown */}

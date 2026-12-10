@@ -34,7 +34,7 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
   const readyBuffer = articles.filter((a) => a.status === 'READY').length;
   const totalPublished = articles.filter((a) => a.status === 'PUBLISHED').length;
   const passRate = articles.length ? Math.round(((totalPublished + readyBuffer) / articles.length) * 100) : 88;
-  const visitorsToday = trafficData?.summary?.total_visits ?? 0;
+  const visitorsToday = trafficData?.summary?.total_visits ?? trafficData?.total_visits ?? 0;
   const avgReadSec = trafficData?.summary?.avg_duration_seconds ?? 154;
 
   const kpis = [
