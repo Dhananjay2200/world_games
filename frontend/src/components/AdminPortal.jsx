@@ -88,7 +88,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     try {
       const headers = { Authorization: `Bearer ${token}` };
       const [artRes, autoRes, cmts, traffic] = await Promise.all([
-        fetch(apiUrl('/api/v1/articles?limit=1000&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(apiUrl('/api/v1/articles?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch(apiUrl('/api/v1/automation/status'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         getAdminComments(token).catch(() => []),
         getTrafficAnalytics(token, 30, 80).catch(() => null),
@@ -273,10 +273,10 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
           <GeneratePage
             categories={categories}
             onTriggerGenerate={async ({ brief, category }) => {
-              await fetch(apiUrl('/api/v1/workflow/trigger'), {
+              await fetch(apiUrl('/api/v1/workflow/run'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                body: JSON.stringify({ topic_name: brief, category, article_type: 'PLAYBOOK' }),
+                body: JSON.stringify({ name: brief, category, article_type: 'PLAYBOOK' }),
               });
               loadAll();
             }}
@@ -292,15 +292,24 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
             onToggleAutopilot={async () => {
               setToggling(true);
               try {
-                const ep = automationStatus?.is_running ? '/api/v1/automation/stop' : '/api/v1/automation/start';
-                await fetch(apiUrl(ep), { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+                const isRunning = Boolean(automationStatus?.is_running);
+                const ep = isRunning ? '/api/v1/automation/stop' : '/api/v1/automation/start';
+                await fetch(apiUrl(ep), {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                  ...(isRunning ? {} : { body: JSON.stringify({ interval_seconds: 300 }) }),
+                });
                 loadAll();
               } finally {
                 setToggling(false);
               }
             }}
             onTriggerSingle={async () => {
-              await fetch(apiUrl('/api/v1/automation/trigger-single'), { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+              await fetch(apiUrl('/api/v1/workflow/run'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ article_type: 'PLAYBOOK' }),
+              }).catch(() => {});
               setTimeout(loadAll, 2500);
             }}
           />
