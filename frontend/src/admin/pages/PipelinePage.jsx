@@ -127,7 +127,7 @@ export default function PipelinePage({ automationStatus, onToggleAutopilot, onTr
 
       {tab === 'schedule' && (
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5 text-xs space-y-2">
-          <p className="font-bold text-sm">Cadence: Every ~7 min (200+/day target)</p>
+          <p className="font-bold text-sm">Cadence: Every 5 min (300s interval)</p>
           <p className="text-[var(--wg-muted)]">Next publish slot: {automationStatus?.next_run_in_seconds ? `${automationStatus.next_run_in_seconds}s` : 'Active'}</p>
         </div>
       )}

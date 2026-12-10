@@ -18,6 +18,8 @@ export default function Navbar({
   onSelectCategory,
   selectedRegion = 'All',
   onSelectRegion,
+  selectedDate = '',
+  onSelectDate,
   searchQuery,
   setSearchQuery,
   onSearchSubmit,
@@ -147,6 +149,29 @@ export default function Navbar({
               </div>
             )}
 
+            {/* Date Picker (Desktop) */}
+            {onSelectDate && (
+              <div className="hidden lg:flex items-center gap-1 px-2 rounded-[12px] border border-[var(--wg-border)] focus-within:border-[#7C3AED] bg-[var(--wg-surface)] transition-colors">
+                <input
+                  type="date"
+                  aria-label="Filter stories by date"
+                  value={selectedDate}
+                  onChange={(e) => onSelectDate(e.target.value)}
+                  className="min-h-[40px] bg-transparent text-xs font-medium text-[var(--wg-text)] outline-none cursor-pointer"
+                />
+                {selectedDate && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectDate('')}
+                    aria-label="Clear date filter"
+                    className="p-1 text-[var(--wg-muted)] hover:text-[var(--wg-text)] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Search */}
             {searchOpen ? (
               <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
@@ -250,6 +275,16 @@ export default function Navbar({
                   </option>
                 ))}
               </select>
+            )}
+
+            {onSelectDate && (
+              <input
+                type="date"
+                aria-label="Filter stories by date"
+                value={selectedDate}
+                onChange={(e) => onSelectDate(e.target.value)}
+                className="min-h-[40px] px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-medium text-[var(--wg-text)] outline-none"
+              />
             )}
           </div>
         </div>

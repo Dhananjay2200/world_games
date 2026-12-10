@@ -40,6 +40,7 @@ export default function ArticlesPage({
   const [tab, setTab] = useState('PUBLISHED');
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState('');
   const [minQuality, setMinQuality] = useState(0);
   const [aiOnly, setAiOnly] = useState('all');
   const [page, setPage] = useState(1);
@@ -51,13 +52,19 @@ export default function ArticlesPage({
     return articles.filter((a) => {
       if (a.status !== tab) return false;
       if (catFilter && a.category !== catFilter) return false;
+      if (dateFilter) {
+        const raw = a.published_at || a.created_at;
+        if (!raw) return false;
+        const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(raw));
+        if (ymd !== dateFilter) return false;
+      }
       if (minQuality > 0 && Number(a.score || 0) < minQuality) return false;
       if (aiOnly === 'yes' && !a.ai_image) return false;
       if (aiOnly === 'no' && a.ai_image) return false;
       if (!q) return true;
       return `${a.title} ${a.slug} ${a.article_code || ''}`.toLowerCase().includes(q);
     });
-  }, [articles, tab, search, catFilter, minQuality, aiOnly]);
+  }, [articles, tab, search, catFilter, dateFilter, minQuality, aiOnly]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -68,6 +75,15 @@ export default function ArticlesPage({
     setTimeout(() => setNotice(''), 3000);
   };
 
+  const totalWholeBlogLikes = useMemo(
+    () => articles.reduce((sum, a) => sum + Number(a.likes_count || 0), 0),
+    [articles]
+  );
+  const totalWholeBlogShares = useMemo(
+    () => articles.reduce((sum, a) => sum + Number(a.shares_count || 0), 0),
+    [articles]
+  );
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -75,13 +91,22 @@ export default function ArticlesPage({
           <h1 className="font-display text-2xl font-bold">Articles &amp; Moderation</h1>
           <p className="text-xs text-[var(--wg-muted)]">Manage statuses, bulk actions, held review queue, and reader comments (100/page)</p>
         </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-4 text-xs font-semibold cursor-pointer hover:border-[#7C3AED]"
-        >
-          <RefreshCw className="w-3.5 h-3.5 text-[#7C3AED]" /> Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-3.5 flex items-center gap-3 text-xs font-semibold tabular-nums">
+            <span>Total Likes: <strong className="text-rose-400">{totalWholeBlogLikes}</strong></span>
+            <span className="opacity-40">|</span>
+            <span>Total Shares: <strong className="text-[#A3E635]">{totalWholeBlogShares}</strong></span>
+            <span className="opacity-40">|</span>
+            <span>Comments: <strong className="text-[#7C3AED]">{comments.length}</strong></span>
+          </div>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-4 text-xs font-semibold cursor-pointer hover:border-[#7C3AED]"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-[#7C3AED]" /> Refresh
+          </button>
+        </div>
       </div>
 
       {notice && (
@@ -185,6 +210,31 @@ export default function ArticlesPage({
               <option value="yes">AI Image: Yes</option>
               <option value="no">AI Image: No</option>
             </select>
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="Filter articles by date"
+                value={dateFilter}
+                onChange={(e) => {
+                  setDateFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-xs"
+              />
+              {dateFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFilter('');
+                    setPage(1);
+                  }}
+                  className="h-10 px-2.5 rounded-[12px] border border-[var(--wg-border)] text-xs font-semibold hover:border-[#7C3AED] cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
 
           {selected.size > 0 && (
@@ -299,7 +349,9 @@ export default function ArticlesPage({
 
           {totalPages > 1 && (
             <div className="flex items-center justify-between text-xs">
-              <span className="text-[var(--wg-muted)]">Page {safePage} of {totalPages}</span>
+              <span className="text-[var(--wg-muted)] tabular-nums">
+                Showing {filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} · Page {safePage} of {totalPages}
+              </span>
               <div className="flex items-center gap-2">
                 <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => p - 1)} className="h-9 px-3 rounded-[12px] border border-[var(--wg-border)] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer">
                   <ChevronLeft className="w-4 h-4" /> Prev

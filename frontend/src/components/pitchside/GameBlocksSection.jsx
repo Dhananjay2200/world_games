@@ -10,10 +10,11 @@ export default function GameBlocksSection({ articles = [], onSelectArticle, onQu
   const platformFiltered = useMemo(() => {
     if (platform === 'All') return articles.slice(0, 4);
     const q = platform.toLowerCase();
-    const matched = articles.filter((a) =>
-      `${a.title} ${a.summary} ${a.seo_keywords || ''}`.toLowerCase().includes(q)
-    );
-    return (matched.length ? matched : articles).slice(0, 4);
+    return articles
+      .filter((a) =>
+        `${a.title || ''} ${a.summary || ''} ${a.category || ''} ${a.seo_keywords || ''}`.toLowerCase().includes(q)
+      )
+      .slice(0, 4);
   }, [articles, platform]);
 
   const newReleases = useMemo(
@@ -70,23 +71,39 @@ export default function GameBlocksSection({ articles = [], onSelectArticle, onQu
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {platformFiltered.map((a) => (
+        {platformFiltered.length === 0 ? (
+          <div className="rounded-[12px] border border-dashed border-[var(--wg-border)] p-6 text-center space-y-3">
+            <p className="text-xs text-[var(--wg-muted)]">
+              No {platform} stories in the current batch.
+            </p>
             <button
-              key={a.id || a.slug}
               type="button"
-              onClick={() => onSelectArticle?.(a)}
-              className="group text-left rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-4 hover:border-[#7C3AED] transition-colors cursor-pointer space-y-2"
+              onClick={() => onQuickSearch?.(platform)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#7C3AED] text-white text-xs font-semibold hover:brightness-110 transition cursor-pointer"
             >
-              <span className="inline-block rounded-md bg-[#7C3AED]/15 px-2 py-0.5 text-[11px] font-bold text-[#7C3AED]">
-                {platform === 'All' ? a.category || 'Esports' : platform}
-              </span>
-              <p className="font-semibold text-sm text-[var(--wg-text)] line-clamp-2 group-hover:text-[#7C3AED]">
-                {a.title}
-              </p>
+              <span>Search all {platform} stories</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {platformFiltered.map((a) => (
+              <button
+                key={a.id || a.slug}
+                type="button"
+                onClick={() => onSelectArticle?.(a)}
+                className="group text-left rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-4 hover:border-[#7C3AED] transition-colors cursor-pointer space-y-2"
+              >
+                <span className="inline-block rounded-md bg-[#7C3AED]/15 px-2 py-0.5 text-[11px] font-bold text-[#7C3AED]">
+                  {platform === 'All' ? a.category || 'Esports' : platform}
+                </span>
+                <p className="font-semibold text-sm text-[var(--wg-text)] line-clamp-2 group-hover:text-[#7C3AED]">
+                  {a.title}
+                </p>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* New Releases, Guides & Tips, Popular in India */}

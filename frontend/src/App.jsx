@@ -77,6 +77,7 @@ export default function App() {
   const [selectedType, setSelectedType] = useState('All'); // All | PLAYBOOK | NEWS
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedRegion, setSelectedRegion] = useState('All');
+  const [selectedDate, setSelectedDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
 
@@ -181,7 +182,7 @@ export default function App() {
   // Reset catalog page to 1 when filters change
   useEffect(() => {
     setCatalogPage(1);
-  }, [selectedCategory, selectedRegion, selectedType, appliedSearch]);
+  }, [selectedCategory, selectedRegion, selectedType, selectedDate, appliedSearch]);
 
   // Load Playbooks & Game News Feed
   const loadFeed = useCallback(async ({ offset = 0, limit = 30, append = false } = {}) => {
@@ -193,6 +194,7 @@ export default function App() {
         category: selectedCategory,
         region: selectedRegion,
         articleType: selectedType,
+        date: selectedDate || undefined,
         search: appliedSearch,
         limit,
         offset,
@@ -217,7 +219,7 @@ export default function App() {
       setFeedLoading(false);
       setLoadingMore(false);
     }
-  }, [selectedCategory, selectedRegion, selectedType, appliedSearch]);
+  }, [selectedCategory, selectedRegion, selectedType, selectedDate, appliedSearch]);
 
   useEffect(() => {
     if (route.view === 'catalog') {
@@ -321,6 +323,7 @@ export default function App() {
     setSelectedType('All');
     setSelectedCategory('All');
     setSelectedRegion('All');
+    setSelectedDate('');
     setSearchQuery('');
     setAppliedSearch('');
     navigate('/');
@@ -339,6 +342,7 @@ export default function App() {
     selectedType !== 'All' ||
     selectedCategory !== 'All' ||
     selectedRegion !== 'All' ||
+    Boolean(selectedDate) ||
     Boolean(appliedSearch);
 
   const featuredArticle = articles[0] || null;
@@ -380,6 +384,11 @@ export default function App() {
         onSelectRegion={(reg) => {
           setSelectedRegion(reg);
           if (route.view !== 'home') navigate('/');
+        }}
+        selectedDate={selectedDate}
+        onSelectDate={(d) => {
+          setSelectedDate(d);
+          if (route.view !== 'home' && route.view !== 'catalog') navigate('/');
         }}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}

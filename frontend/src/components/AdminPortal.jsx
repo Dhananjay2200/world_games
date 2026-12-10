@@ -87,14 +87,51 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     setLoading(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [artRes, autoRes, cmts, traffic] = await Promise.all([
-        fetch(apiUrl('/api/v1/articles?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+
+      const fetchAllArticles = async () => {
+        let all = [];
+        let offset = 0;
+        let total = 0;
+        while (true) {
+          const res = await fetch(apiUrl(`/api/v1/articles?limit=100&offset=${offset}`), { headers })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          const rows = Array.isArray(res?.articles) ? res.articles : Array.isArray(res) ? res : [];
+          total = res?.total ?? all.length + rows.length;
+          all = all.concat(rows);
+          offset += rows.length;
+          if (rows.length === 0 || rows.length < 100 || all.length >= total) break;
+        }
+
+        // Also fetch Held / IN_REVIEW articles from /api/v1/publish/review-queue
+        let revOffset = 0;
+        let revTotal = 0;
+        const reviewRows = [];
+        while (true) {
+          const revRes = await fetch(apiUrl(`/api/v1/publish/review-queue?limit=100&offset=${revOffset}`), { headers })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          const batch = Array.isArray(revRes?.articles) ? revRes.articles : [];
+          revTotal = revRes?.total ?? reviewRows.length + batch.length;
+          reviewRows.push(...batch.map((item) => ({ ...item, status: item.status || 'IN_REVIEW' })));
+          revOffset += batch.length;
+          if (batch.length === 0 || batch.length < 100 || reviewRows.length >= revTotal) break;
+        }
+
+        const byId = new Map();
+        for (const item of [...all, ...reviewRows]) {
+          if (item && item.id != null) byId.set(item.id, item);
+        }
+        return Array.from(byId.values());
+      };
+
+      const [allArts, autoRes, cmts, traffic] = await Promise.all([
+        fetchAllArticles(),
         fetch(apiUrl('/api/v1/automation/status'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         getAdminComments(token).catch(() => []),
-        getTrafficAnalytics(token, 30, 80).catch(() => null),
+        getTrafficAnalytics(token, 30, 200).catch(() => null),
       ]);
-      if (Array.isArray(artRes?.articles)) setArticles(artRes.articles);
-      else if (Array.isArray(artRes)) setArticles(artRes);
+      setArticles(allArts);
       if (autoRes) setAutomationStatus(autoRes);
       setComments(Array.isArray(cmts) ? cmts : cmts?.comments || []);
       if (traffic) setTrafficData(traffic);
@@ -314,7 +351,14 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
             }}
           />
         ) : activeTab === 'analytics' ? (
-          <AnalyticsPage trafficData={trafficData} articles={articles} />
+          <AnalyticsPage
+            trafficData={trafficData}
+            articles={articles}
+            onDaysChange={async (nextDays) => {
+              const t = await getTrafficAnalytics(token, nextDays, 200).catch(() => null);
+              if (t) setTrafficData(t);
+            }}
+          />
         ) : activeTab === 'source_requests' ? (
           <SourceRequestsPage />
         ) : activeTab === 'settings' ? (

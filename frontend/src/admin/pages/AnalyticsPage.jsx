@@ -1,14 +1,36 @@
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Download } from 'lucide-react';
+import { Bot, Download } from 'lucide-react';
 
-const VIEWS = ['Overview', 'Per Article', 'Per Page Type', 'Per Category', 'Sources', 'Devices', 'Countries', 'Search Keywords', 'Real-time'];
+const VIEWS = ['Overview', 'AI Tools & Bots', 'Per Article', 'Per Category', 'Sources', 'Devices', 'Countries', 'Real-time'];
 
-export default function AnalyticsPage({ trafficData = null, articles = [] }) {
+export default function AnalyticsPage({ trafficData = null, articles = [], onDaysChange }) {
   const [view, setView] = useState('Overview');
   const [days, setDays] = useState(30);
+  const [dateFilter, setDateFilter] = useState('');
+
   const summary = trafficData?.summary || {};
-  const recent = Array.isArray(trafficData?.recent_visits) ? trafficData.recent_visits : [];
+  const bySource = Array.isArray(trafficData?.by_source) ? trafficData.by_source : [];
+  const allRecent = Array.isArray(trafficData?.recent_visits) ? trafficData.recent_visits : [];
+
+  const recent = useMemo(() => {
+    if (!dateFilter) return allRecent;
+    return allRecent.filter((r) => {
+      const raw = r.created_at_ist || r.created_at;
+      if (!raw) return false;
+      const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(raw));
+      return ymd === dateFilter;
+    });
+  }, [allRecent, dateFilter]);
+
+  const aiSources = useMemo(
+    () =>
+      bySource.filter((s) =>
+        ['ai_search', 'ai_crawler'].includes((s.source_type || '').toLowerCase()) ||
+        /chatgpt|openai|perplexity|gemini|claude|copilot|gptbot|anthropic/i.test(s.source_name || '')
+      ),
+    [bySource]
+  );
 
   const catData = useMemo(() => {
     const map = {};
@@ -20,7 +42,7 @@ export default function AnalyticsPage({ trafficData = null, articles = [] }) {
   }, [articles]);
 
   const exportCsv = () => {
-    const csv = `Metric,Value\nTotal Visits,${summary.total_visits ?? 0}\nAI Referrals,${summary.ai_referrals ?? 0}\nAvg Duration,${summary.avg_duration_seconds ?? 0}`;
+    const csv = `Metric,Value\nTotal Visits,${summary.total_visits ?? 0}\nAI Referrals,${summary.ai_referrals ?? 0}\nAI Crawlers,${summary.ai_crawlers ?? 0}\nAvg Duration,${summary.avg_duration_seconds ?? 0}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -34,13 +56,38 @@ export default function AnalyticsPage({ trafficData = null, articles = [] }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold">Analytics</h1>
-          <p className="text-xs text-[var(--wg-muted)]">Traffic, reading time, AI referrals, devices, countries, and CSV export</p>
+          <h1 className="font-display text-2xl font-bold">Analytics &amp; AI Tracking</h1>
+          <p className="text-xs text-[var(--wg-muted)]">Human visits, AI tool referrals, bot fetches, reading time, devices, countries, and CSV export</p>
         </div>
-        <div className="flex items-center gap-2">
-          <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-3 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="Filter traffic by date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-3 text-xs font-semibold"
+          />
+          {dateFilter && (
+            <button
+              type="button"
+              onClick={() => setDateFilter('')}
+              className="h-10 px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-semibold cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+          <select
+            value={days}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setDays(next);
+              onDaysChange?.(next);
+            }}
+            className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-3 text-xs font-semibold"
+          >
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
           </select>
           <button type="button" onClick={exportCsv} className="h-10 rounded-[12px] bg-[#7C3AED] px-4 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer">
             <Download className="w-3.5 h-3.5" /> CSV
@@ -59,8 +106,30 @@ export default function AnalyticsPage({ trafficData = null, articles = [] }) {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Total Visits</p><p className="mt-1 font-display text-2xl font-bold">{summary.total_visits ?? 0}</p></div>
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI Referrals</p><p className="mt-1 font-display text-2xl font-bold text-[#A3E635]">{summary.ai_referrals ?? 0}</p></div>
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Crawlers</p><p className="mt-1 font-display text-2xl font-bold">{(summary.ai_crawlers ?? 0) + (summary.search_crawlers ?? 0)}</p></div>
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI &amp; Search Bots</p><p className="mt-1 font-display text-2xl font-bold">{(summary.ai_crawlers ?? 0) + (summary.search_crawlers ?? 0)}</p></div>
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Avg Duration</p><p className="mt-1 font-display text-2xl font-bold">{summary.avg_duration_seconds ?? 0}s</p></div>
+      </div>
+
+      {/* AI Tools & Bot Fetch Breakdown */}
+      <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+        <h2 className="font-display text-sm font-bold mb-3 inline-flex items-center gap-2">
+          <Bot className="w-4 h-4 text-[#A3E635]" /> AI Tools &amp; Bot Fetches
+        </h2>
+        {aiSources.length === 0 && bySource.length === 0 ? (
+          <p className="text-xs text-[var(--wg-muted)]">No AI or referral traffic recorded yet.</p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            {(aiSources.length > 0 ? aiSources : bySource).slice(0, 8).map((s, idx) => (
+              <div key={idx} className="rounded-xl border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold truncate">{s.source_name || 'Direct'}</p>
+                  <p className="text-[10px] text-[var(--wg-muted)]">{s.source_type || 'visit'}</p>
+                </div>
+                <span className="font-mono font-bold text-[#A3E635]">{s.count ?? 0}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -79,11 +148,27 @@ export default function AnalyticsPage({ trafficData = null, articles = [] }) {
           </div>
         </div>
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
-          <h2 className="font-display text-sm font-bold mb-3">Recent Traffic</h2>
+          <h2 className="font-display text-sm font-bold mb-3">
+            Recent Traffic {dateFilter ? `(${dateFilter})` : ''} · {recent.length} events
+          </h2>
           <div className="max-h-64 overflow-y-auto divide-y divide-[var(--wg-border)] text-xs">
-            {recent.slice(0, 12).map((r, i) => (
-              <div key={i} className="py-2 flex justify-between gap-2"><span className="truncate">{r.path}</span><span className="text-[var(--wg-muted)]">{r.source_type}</span></div>
-            ))}
+            {recent.length === 0 ? (
+              <p className="py-6 text-center text-[var(--wg-muted)]">No matching traffic events.</p>
+            ) : (
+              recent.slice(0, 30).map((r, i) => (
+                <div key={i} className="py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{r.source_name || 'Direct'} · {r.path}</p>
+                    <p className="text-[10px] text-[var(--wg-muted)] truncate">
+                      {r.device_name || 'Web'} {r.location ? `· ${r.location}` : ''} {r.duration_seconds ? `· ${r.duration_seconds}s` : ''}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-[10px] px-2 py-0.5 rounded bg-[var(--wg-input-bg)] text-[var(--wg-muted)]">
+                    {r.source_type}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
