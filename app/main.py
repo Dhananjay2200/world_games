@@ -34,6 +34,8 @@ async def lifespan(app: FastAPI):
     logger.info(f"Starting {settings.APP_NAME} in [{settings.APP_ENV}] mode...")
     init_models()
     SchedulerService.reconcile_stale_state()
+    if settings.APP_ENV != "testing":
+        await SchedulerService.start_automation(interval_seconds=300)
     yield
     if SchedulerService.is_running():
         await SchedulerService.stop_automation()
