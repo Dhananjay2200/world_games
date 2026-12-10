@@ -1,36 +1,59 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
-  --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Archivo Black", system-ui, sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-wg-violet: var(--wg-violet);
+  --color-wg-volt: var(--wg-volt);
+  --color-wg-void: var(--wg-void);
+  --color-wg-surface: var(--wg-surface);
+  --radius-wg: 12px;
 }
 
 /* ==========================================================================
-   World Games — Obsidian Arena Spatial Design System (Dark-Only)
+   World Game — Electric Violet & Volt Design System (Dark-First + Light Mode)
    ========================================================================== */
 :root,
 [data-theme="dark"] {
-  --bg-base: #090d1f;
-  --bg-canvas: radial-gradient(ellipse 80% 45% at 15% 0%, rgba(16, 185, 129, 0.22) 0%, transparent 60%),
-    radial-gradient(ellipse 70% 42% at 88% 8%, rgba(255, 106, 43, 0.16) 0%, transparent 58%),
-    linear-gradient(175deg, #070a18 0%, #090d1f 52%, #0c1229 100%);
-  --text-primary: #f5f7fc;
-  --text-secondary: rgba(245, 247, 252, 0.82);
-  --text-muted: rgba(245, 247, 252, 0.62);
+  --wg-violet: #7C3AED;
+  --wg-volt: #A3E635;
+  --wg-void: #0B0E17;
+  --wg-surface: #151A28;
+  --wg-text: #E6E8F0;
+  --wg-muted: #8A91A8;
 
-  --turf-green: #10b981;
-  --signal-orange: #ff6a2b;
+  --wg-border: rgba(230, 232, 240, 0.12);
+  --wg-surface-glass: rgba(21, 26, 40, 0.85);
+  --wg-input-bg: rgba(11, 14, 23, 0.78);
+  --wg-shadow: 0 20px 44px -16px rgba(0, 0, 0, 0.75);
+  --wg-radius: 12px;
 
-  --glass-bg: rgba(17, 24, 51, 0.66);
-  --glass-bg-elevated: rgba(25, 36, 74, 0.82);
-  --glass-border: rgba(245, 247, 252, 0.16);
-  --glass-top-edge: rgba(245, 247, 252, 0.34);
-  --glass-shadow: 0 24px 54px -16px rgba(3, 6, 18, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  /* Compatibility aliases */
+  --bg-base: var(--wg-void);
+  --text-primary: var(--wg-text);
+  --text-secondary: rgba(230, 232, 240, 0.82);
+  --text-muted: var(--wg-muted);
+  --divider: var(--wg-border);
+}
 
-  --zebra-row: rgba(245, 247, 252, 0.05);
-  --chalk-stroke: rgba(245, 247, 252, 0.15);
-  --input-bg: rgba(7, 10, 24, 0.72);
-  --divider: rgba(245, 247, 252, 0.12);
+[data-theme="light"] {
+  --wg-violet: #7C3AED;
+  --wg-volt: #A3E635;
+  --wg-void: #F5F6FA;
+  --wg-surface: #FFFFFF;
+  --wg-text: #0B0E17;
+  --wg-muted: #5B6475;
+
+  --wg-border: rgba(11, 14, 23, 0.12);
+  --wg-surface-glass: rgba(255, 255, 255, 0.9);
+  --wg-input-bg: #F5F6FA;
+  --wg-shadow: 0 12px 32px -14px rgba(11, 14, 23, 0.14);
+
+  --bg-base: var(--wg-void);
+  --text-primary: var(--wg-text);
+  --text-secondary: rgba(11, 14, 23, 0.82);
+  --text-muted: var(--wg-muted);
+  --divider: var(--wg-border);
 }
 
 html,
@@ -39,21 +62,21 @@ body {
   padding: 0;
   font-family: var(--font-sans);
   font-size: 16px;
-  background-color: var(--bg-base);
-  background-image: var(--bg-canvas);
-  background-attachment: fixed;
-  color: var(--text-primary);
+  background-color: var(--wg-void);
+  color: var(--wg-text);
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
 }
 
 ::selection {
-  background: var(--signal-orange);
+  background: var(--wg-violet);
   color: #ffffff;
 }
 
 .font-display {
   font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
 }
 
 .tabular-nums {
@@ -64,26 +87,25 @@ body {
   max-width: 68ch;
 }
 
-/* Spatial Frosted Glass Surfaces */
-.pitch-glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid var(--glass-border);
-  border-top-color: var(--glass-top-edge);
-  box-shadow: var(--glass-shadow);
+.wg-surface {
+  background: var(--wg-surface-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--wg-border);
+  border-radius: var(--wg-radius);
+  box-shadow: var(--wg-shadow);
 }
 
+/* Compatibility class mapped to new Surface */
+.pitch-glass,
 .pitch-glass-elevated {
-  background: var(--glass-bg-elevated);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid var(--glass-border);
-  border-top-color: var(--glass-top-edge);
-  box-shadow: var(--glass-shadow);
+  background: var(--wg-surface-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--wg-border);
+  box-shadow: var(--wg-shadow);
 }
 
-/* Tactile Press & Hover Rules (gated behind @media (hover: hover)) */
 .pitch-btn {
   transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, background-color 160ms ease;
 }
@@ -100,16 +122,11 @@ body {
   }
 }
 
-/* Visible Keyboard Focus Rings */
+/* Neon Focus Rings (2px volt outline + violet glow) */
 :focus-visible {
-  outline: 2px solid var(--signal-orange);
+  outline: 2px solid var(--wg-volt);
   outline-offset: 2px;
-}
-
-select:focus,
-select:focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
+  box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.35);
 }
 
 .no-scrollbar {
@@ -118,24 +135,4 @@ select:focus-visible {
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
-}
-
-/* Mobile performance: reduce blur & remove sticky hover */
-@media (hover: none) and (pointer: coarse) {
-  .pitch-glass,
-  .pitch-glass-elevated {
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
 }
