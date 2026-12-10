@@ -208,7 +208,7 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+        <div className="min-w-0 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
           <h2 className="font-display text-sm font-bold mb-3">Top 10 Articles</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -232,7 +232,7 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
           </div>
         </div>
 
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+        <div className="min-w-0 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
           <h2 className="font-display text-sm font-bold mb-3">API Key Health</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
