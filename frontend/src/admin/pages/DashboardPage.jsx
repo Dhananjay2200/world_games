@@ -1,0 +1,268 @@
+import React, { useMemo } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, Eye, Key, Layers } from 'lucide-react';
+import { adminMockService } from '../api/adminMockService';
+
+const DONUT_COLORS = ['#7C3AED', '#A3E635', '#38BDF8', '#C084FC', '#8A91A8'];
+
+export default function DashboardPage({ articles = [], trafficData = null, automationStatus = null }) {
+  const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
+
+  const publishedToday = useMemo(() => {
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    return articles.filter((a) => {
+      if (a.status !== 'PUBLISHED' || !a.published_at) return false;
+      const d = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(a.published_at));
+      return d === todayStr;
+    }).length;
+  }, [articles]);
+
+  const readyBuffer = articles.filter((a) => a.status === 'READY').length;
+  const totalPublished = articles.filter((a) => a.status === 'PUBLISHED').length;
+  const passRate = articles.length ? Math.round(((totalPublished + readyBuffer) / articles.length) * 100) : 88;
+  const visitorsToday = trafficData?.summary?.total_visits ?? 0;
+  const avgReadSec = trafficData?.summary?.avg_duration_seconds ?? 154;
+
+  const kpis = [
+    { label: 'Published today', value: `${publishedToday} / 200`, icon: CheckCircle2, tone: 'text-[#A3E635]' },
+    { label: 'Ready buffer', value: readyBuffer, icon: Layers, tone: 'text-[#7C3AED]' },
+    { label: 'Pass rate (24h)', value: `${passRate}%`, icon: Activity, tone: 'text-[#A3E635]' },
+    { label: 'Next publish', value: automationStatus?.is_running ? '~7 min' : 'Paused', icon: Clock, tone: 'text-[#7C3AED]' },
+    { label: 'Visitors today', value: visitorsToday.toLocaleString(), icon: Eye, tone: 'text-[#7C3AED]' },
+    { label: 'Live now', value: Math.max(1, Math.round(visitorsToday * 0.04)), icon: Activity, tone: 'text-[#A3E635]' },
+    { label: 'Avg read time', value: `${Math.floor(avgReadSec / 60)}m ${avgReadSec % 60}s`, icon: Clock, tone: 'text-[#7C3AED]' },
+    { label: 'API keys healthy', value: `${extra.apiKeys.length} / ${extra.apiKeys.length}`, icon: Key, tone: 'text-[#A3E635]' },
+  ];
+
+  const trafficSeries = useMemo(
+    () =>
+      Array.from({ length: 14 }, (_, i) => ({
+        date: `Day ${i + 1}`,
+        visits: 280 + Math.round(Math.sin(i / 2) * 80 + i * 22),
+      })),
+    []
+  );
+
+  const sourcesDonut = useMemo(() => {
+    const sources = Array.isArray(trafficData?.sources) ? trafficData.sources : [];
+    if (sources.length > 0) {
+      return sources.slice(0, 5).map((s) => ({ name: s.source || s.name, value: s.count || 1 }));
+    }
+    return [
+      { name: 'Google Organic', value: 46 },
+      { name: 'Direct', value: 25 },
+      { name: 'AI Referrals', value: 15 },
+      { name: 'Social', value: 9 },
+      { name: 'Other', value: 5 },
+    ];
+  }, [trafficData]);
+
+  const topArticles = useMemo(
+    () => [...articles].filter((a) => a.status === 'PUBLISHED').sort((a, b) => (b.likes_count || 0) - (a.likes_count || 0)).slice(0, 10),
+    [articles]
+  );
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-bold">Dashboard</h1>
+        <p className="text-xs text-[var(--wg-muted)]">Publishing velocity, quality gate, traffic, and API health</p>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        {kpis.map((kpi) => {
+          const Icon = kpi.icon;
+          return (
+            <div key={kpi.label} className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4">
+              <div className="flex items-center justify-between text-xs font-semibold text-[var(--wg-muted)]">
+                <span>{kpi.label}</span>
+                <Icon className={`w-4 h-4 ${kpi.tone}`} />
+              </div>
+              <p className="mt-2 font-display text-2xl font-bold">{kpi.value}</p>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+          <h2 className="font-display text-sm font-bold mb-1">24h Publish Timeline</h2>
+          <p className="text-xs text-[var(--wg-muted)] mb-4">Hourly articles vs target (9/hr)</p>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={extra.hourlyPublish}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(138,145,168,0.16)" />
+                <XAxis dataKey="hour" tick={{ fontSize: 10, fill: '#8A91A8' }} interval={3} />
+                <YAxis tick={{ fontSize: 11, fill: '#8A91A8' }} />
+                <Tooltip />
+                <ReferenceLine y={9} stroke="#A3E635" strokeDasharray="4 4" label={{ value: 'Target', fill: '#A3E635', fontSize: 10 }} />
+                <Bar dataKey="published" fill="#7C3AED" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+          <h2 className="font-display text-sm font-bold mb-1">Traffic Trend (14 Days)</h2>
+          <p className="text-xs text-[var(--wg-muted)] mb-4">Reader sessions & organic arrivals</p>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={trafficSeries}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(138,145,168,0.16)" />
+                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#8A91A8' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#8A91A8' }} />
+                <Tooltip />
+                <Line type="monotone" dataKey="visits" stroke="#7C3AED" strokeWidth={2.5} dot={{ r: 3, fill: '#A3E635' }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+          <h2 className="font-display text-sm font-bold mb-3">Traffic Sources</h2>
+          <div className="h-52">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie data={sourcesDonut} dataKey="value" nameKey="name" innerRadius={48} outerRadius={78} paddingAngle={2}>
+                  {sourcesDonut.map((_, idx) => (
+                    <Cell key={idx} fill={DONUT_COLORS[idx % DONUT_COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="mt-2 space-y-1 text-xs">
+            {sourcesDonut.map((s, i) => (
+              <div key={s.name} className="flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: DONUT_COLORS[i % DONUT_COLORS.length] }} />
+                  {s.name}
+                </span>
+                <span className="font-semibold">{s.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+          <h2 className="font-display text-sm font-bold mb-3">Quality Gate Breakdown (24h)</h2>
+          <div className="space-y-3 text-xs">
+            {extra.passFailReasons.map((r) => (
+              <div key={r.reason} className="flex items-center justify-between rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 py-2.5">
+                <span className="font-medium">{r.reason}</span>
+                <span className={`font-bold px-2 py-0.5 rounded-full ${r.type === 'pass' ? 'bg-[#A3E635]/20 text-[#A3E635]' : 'bg-red-500/20 text-red-400'}`}>
+                  {r.count}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-bold">Server Health</h2>
+            <Cpu className="w-4 h-4 text-[#7C3AED]" />
+          </div>
+          <div className="space-y-3 text-xs">
+            <div>
+              <div className="flex justify-between mb-1"><span>CPU</span><span className="font-bold">{extra.serverHealth.cpuPct}%</span></div>
+              <div className="h-2 rounded-full bg-[var(--wg-input-bg)]"><div className="h-2 rounded-full bg-[#7C3AED]" style={{ width: `${extra.serverHealth.cpuPct}%` }} /></div>
+            </div>
+            <div>
+              <div className="flex justify-between mb-1"><span>RAM</span><span className="font-bold">{extra.serverHealth.ramUsedGb} / {extra.serverHealth.ramTotalGb} GiB</span></div>
+              <div className="h-2 rounded-full bg-[var(--wg-input-bg)]"><div className="h-2 rounded-full bg-[#7C3AED]" style={{ width: `${Math.round((extra.serverHealth.ramUsedGb / extra.serverHealth.ramTotalGb) * 100)}%` }} /></div>
+            </div>
+            <div>
+              <div className="flex justify-between mb-1"><span>NVMe Disk</span><span className="font-bold">{extra.serverHealth.diskPct}%</span></div>
+              <div className="h-2 rounded-full bg-[var(--wg-input-bg)]"><div className="h-2 rounded-full bg-[#A3E635]" style={{ width: `${extra.serverHealth.diskPct}%` }} /></div>
+            </div>
+          </div>
+          <div className="pt-2 border-t border-[var(--wg-border)] space-y-1.5 text-xs">
+            <p className="font-bold">Latest Alerts</p>
+            {extra.alerts.slice(0, 2).map((al) => (
+              <div key={al.id} className="flex items-start gap-2 text-[var(--wg-muted)]">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <span>{al.title}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+          <h2 className="font-display text-sm font-bold mb-3">Top 10 Articles</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[var(--wg-border)] text-left text-[var(--wg-muted)]">
+                  <th className="py-2 pr-3">Title</th>
+                  <th className="py-2 px-2 text-right">Score</th>
+                  <th className="py-2 pl-2 text-right">Likes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--wg-border)]">
+                {topArticles.map((a) => (
+                  <tr key={a.id}>
+                    <td className="py-2 pr-3 font-medium truncate max-w-[260px]">{a.title}</td>
+                    <td className="py-2 px-2 text-right font-semibold text-[#7C3AED]">{a.score ?? '—'}</td>
+                    <td className="py-2 pl-2 text-right">{a.likes_count ?? 0}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
+          <h2 className="font-display text-sm font-bold mb-3">API Key Health</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[var(--wg-border)] text-left text-[var(--wg-muted)]">
+                  <th className="py-2 pr-3">Provider</th>
+                  <th className="py-2 px-2">Key</th>
+                  <th className="py-2 px-2">RPM</th>
+                  <th className="py-2 px-2">TPD Left</th>
+                  <th className="py-2 pl-2 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--wg-border)]">
+                {extra.apiKeys.map((k) => (
+                  <tr key={k.id}>
+                    <td className="py-2.5 pr-3 font-semibold">{k.provider}</td>
+                    <td className="py-2.5 px-2 font-mono">{k.masked}</td>
+                    <td className="py-2.5 px-2">{k.rpm}</td>
+                    <td className="py-2.5 px-2">{k.tpdLeft}</td>
+                    <td className="py-2.5 pl-2 text-right">
+                      <span className="rounded-full bg-[#A3E635]/20 px-2 py-0.5 text-[11px] font-semibold text-[#A3E635]">
+                        {k.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,317 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  Pin,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import { formatPublishedDate } from '../../utils/formatters';
+
+const TABS = [
+  { id: 'PUBLISHED', label: 'Published' },
+  { id: 'READY', label: 'Ready' },
+  { id: 'IN_REVIEW', label: 'Held' },
+  { id: 'REJECTED', label: 'Rejected' },
+  { id: 'ARCHIVED', label: 'Archived' },
+  { id: 'COMMENTS', label: 'Comments' },
+];
+
+const PAGE_SIZE = 100;
+
+export default function ArticlesPage({
+  articles = [],
+  categories = [],
+  comments = [],
+  onPreviewArticle,
+  onPublishArticle,
+  onDeleteArticle,
+  onToggleCommentVisibility,
+  onDeleteComment,
+  onRefresh,
+}) {
+  const [tab, setTab] = useState('PUBLISHED');
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('');
+  const [minQuality, setMinQuality] = useState(0);
+  const [aiOnly, setAiOnly] = useState('all');
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState(new Set());
+  const [notice, setNotice] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return articles.filter((a) => {
+      if (a.status !== tab) return false;
+      if (catFilter && a.category !== catFilter) return false;
+      if (minQuality > 0 && Number(a.score || 0) < minQuality) return false;
+      if (aiOnly === 'yes' && !a.ai_image) return false;
+      if (aiOnly === 'no' && a.ai_image) return false;
+      if (!q) return true;
+      return `${a.title} ${a.slug} ${a.article_code || ''}`.toLowerCase().includes(q);
+    });
+  }, [articles, tab, search, catFilter, minQuality, aiOnly]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const notify = (msg) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(''), 3000);
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold">Articles &amp; Moderation</h1>
+          <p className="text-xs text-[var(--wg-muted)]">Manage statuses, bulk actions, held review queue, and reader comments (100/page)</p>
+        </div>
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="inline-flex h-10 items-center gap-2 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-4 text-xs font-semibold cursor-pointer hover:border-[#7C3AED]"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-[#7C3AED]" /> Refresh
+        </button>
+      </div>
+
+      {notice && (
+        <div role="status" className="rounded-[12px] border border-[#7C3AED]/40 bg-[#7C3AED]/15 px-4 py-2.5 text-xs font-semibold">
+          {notice}
+        </div>
+      )}
+
+      {/* Status + Comments Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-[var(--wg-border)] pb-3">
+        {TABS.map((t) => {
+          const count = t.id === 'COMMENTS' ? comments.length : articles.filter((a) => a.status === t.id).length;
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setTab(t.id);
+                setPage(1);
+                setSelected(new Set());
+              }}
+              className={`h-10 cursor-pointer rounded-[12px] px-4 text-xs font-semibold transition-colors ${
+                active
+                  ? 'bg-[#7C3AED] text-white'
+                  : 'bg-[var(--wg-surface)] border border-[var(--wg-border)] hover:border-[#7C3AED]'
+              }`}
+            >
+              {t.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'COMMENTS' ? (
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] divide-y divide-[var(--wg-border)]">
+          {comments.length === 0 ? (
+            <p className="p-8 text-center text-xs text-[var(--wg-muted)]">No reader comments yet.</p>
+          ) : (
+            comments.map((cm) => (
+              <div key={cm.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+                <div className="space-y-1 max-w-2xl">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold">{cm.author_name}</span>
+                    <span className="text-[var(--wg-muted)]">Article #{cm.article_id}</span>
+                    {cm.is_hidden && <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-amber-400 font-semibold">Hidden</span>}
+                  </div>
+                  <p className="text-[var(--wg-muted)]">{cm.content}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onToggleCommentVisibility?.(cm.id, Boolean(cm.is_hidden))}
+                    className="h-9 rounded-[12px] border border-[var(--wg-border)] px-3 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {cm.is_hidden ? <Eye className="w-3.5 h-3.5 text-[#A3E635]" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    {cm.is_hidden ? 'Show' : 'Hide'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteComment?.(cm.id)}
+                    className="h-9 rounded-[12px] bg-red-600/20 text-red-400 px-3 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-[var(--wg-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Filter by title, slug, or code…"
+                className="h-10 w-full rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] pl-9 pr-3 text-xs outline-none"
+              />
+            </div>
+
+            <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-xs">
+              <option value="">All Categories</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+
+            <select value={minQuality} onChange={(e) => setMinQuality(Number(e.target.value))} className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-xs">
+              <option value={0}>Any Quality</option>
+              <option value={7.5}>Quality ≥ 7.5</option>
+              <option value={8.5}>Quality ≥ 8.5</option>
+            </select>
+
+            <select value={aiOnly} onChange={(e) => setAiOnly(e.target.value)} className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-xs">
+              <option value="all">AI Image: All</option>
+              <option value="yes">AI Image: Yes</option>
+              <option value="no">AI Image: No</option>
+            </select>
+          </div>
+
+          {selected.size > 0 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[#7C3AED] bg-[#7C3AED]/15 px-4 py-2.5 text-xs">
+              <span className="font-bold">{selected.size} selected</span>
+              <button type="button" onClick={() => notify(`Archived ${selected.size} articles.`)} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
+                Archive selected
+              </button>
+              <button type="button" onClick={() => notify('Re-run image queued.')} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
+                Re-run image
+              </button>
+            </div>
+          )}
+
+          <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-[var(--wg-border)] text-left text-[var(--wg-muted)] bg-[var(--wg-input-bg)]">
+                  <th className="p-3 w-8">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all"
+                      checked={visible.length > 0 && visible.every((a) => selected.has(a.id))}
+                      onChange={(e) => setSelected(e.target.checked ? new Set(visible.map((a) => a.id)) : new Set())}
+                    />
+                  </th>
+                  <th className="p-3">Title & Code</th>
+                  <th className="p-3">Category</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3 text-right">Quality</th>
+                  <th className="p-3 text-right">Likes / Shares</th>
+                  <th className="p-3">Published (IST)</th>
+                  <th className="p-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--wg-border)]">
+                {visible.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="p-8 text-center text-[var(--wg-muted)]">No articles in this tab.</td>
+                  </tr>
+                ) : (
+                  visible.map((a) => (
+                    <tr key={a.id} className="hover:bg-[var(--wg-input-bg)]/60">
+                      <td className="p-3">
+                        <input
+                          type="checkbox"
+                          checked={selected.has(a.id)}
+                          onChange={() => {
+                            const next = new Set(selected);
+                            if (next.has(a.id)) next.delete(a.id);
+                            else next.add(a.id);
+                            setSelected(next);
+                          }}
+                        />
+                      </td>
+                      <td className="p-3 max-w-[280px]">
+                        <p className="font-semibold truncate">{a.title}</p>
+                        <p className="text-[11px] font-mono text-[var(--wg-muted)]">{a.article_code || `WG-${a.id}`} · {a.slug}</p>
+                      </td>
+                      <td className="p-3 truncate max-w-[160px]">{a.category}</td>
+                      <td className="p-3">
+                        <span className="rounded-full bg-[#7C3AED]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#7C3AED]">
+                          {a.status}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right font-semibold">{a.score ?? '—'}</td>
+                      <td className="p-3 text-right">{a.likes_count ?? 0} / {a.shares_count ?? 0}</td>
+                      <td className="p-3 text-[var(--wg-muted)]">{formatPublishedDate(a.published_at || a.created_at, false)}</td>
+                      <td className="p-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button type="button" title="Preview" onClick={() => onPreviewArticle?.(a)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
+                            <Eye className="w-4 h-4 text-[#7C3AED]" />
+                          </button>
+                          {(tab === 'IN_REVIEW' || tab === 'READY') && (
+                            <button type="button" onClick={() => onPublishArticle?.(a.id)} className="inline-flex items-center gap-1 rounded-lg bg-[#A3E635] text-[#0B0E17] px-2.5 py-1 text-[11px] font-bold cursor-pointer">
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Publish
+                            </button>
+                          )}
+                          {tab === 'IN_REVIEW' && (
+                            <button type="button" onClick={() => notify(`Rejected #${a.id}`)} className="inline-flex items-center gap-1 rounded-lg bg-red-600 text-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer">
+                              <XCircle className="w-3.5 h-3.5" /> Reject
+                            </button>
+                          )}
+                          <button type="button" title="Pin to hero" onClick={() => notify(`Pinned "${a.title}" to hero.`)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
+                            <Pin className="w-4 h-4 text-[#A3E635]" />
+                          </button>
+                          <button type="button" title="Replace image" onClick={() => notify(`Image queued for #${a.id}.`)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
+                            <ImageIcon className="w-4 h-4" />
+                          </button>
+                          <button type="button" title="Quality report" onClick={() => notify(`Quality score: ${a.score ?? 'N/A'}`)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
+                            <ShieldAlert className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Archive / Delete"
+                            onClick={() => {
+                              const reason = window.prompt('Reason for archiving/deleting:');
+                              if (reason !== null) onDeleteArticle?.(a.id);
+                            }}
+                            className="p-1.5 rounded-lg hover:bg-red-500/15 text-red-400 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--wg-muted)]">Page {safePage} of {totalPages}</span>
+              <div className="flex items-center gap-2">
+                <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => p - 1)} className="h-9 px-3 rounded-[12px] border border-[var(--wg-border)] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer">
+                  <ChevronLeft className="w-4 h-4" /> Prev
+                </button>
+                <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => p + 1)} className="h-9 px-3 rounded-[12px] border border-[var(--wg-border)] inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer">
+                  Next <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
