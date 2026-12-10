@@ -260,13 +260,32 @@ dist_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 assets_dir = os.path.join(dist_dir, "assets")
 if os.path.exists(dist_dir) and os.path.exists(assets_dir):
     app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+    brand_dir = os.path.join(dist_dir, "brand")
+    if os.path.exists(brand_dir):
+        app.mount("/brand", StaticFiles(directory=brand_dir), name="brand")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def serve_favicon_ico():
+        for candidate in (os.path.join(dist_dir, "favicon.ico"), os.path.join(brand_dir, "favicon.ico")):
+            if os.path.exists(candidate):
+                return FileResponse(candidate, media_type="image/x-icon")
+        fav_svg = os.path.join(dist_dir, "favicon.svg")
+        if os.path.exists(fav_svg):
+            return FileResponse(fav_svg, media_type="image/svg+xml")
+        return Response(status_code=404)
 
     @app.get("/favicon.svg", include_in_schema=False)
-    @app.get("/favicon.ico", include_in_schema=False)
-    async def serve_favicon():
+    async def serve_favicon_svg():
         fav = os.path.join(dist_dir, "favicon.svg")
         if os.path.exists(fav):
             return FileResponse(fav, media_type="image/svg+xml")
+        return Response(status_code=404)
+
+    @app.get("/site.webmanifest", include_in_schema=False)
+    async def serve_manifest():
+        for candidate in (os.path.join(dist_dir, "site.webmanifest"), os.path.join(brand_dir, "site.webmanifest")):
+            if os.path.exists(candidate):
+                return FileResponse(candidate, media_type="application/manifest+json")
         return Response(status_code=404)
 
     @app.get("/", tags=["Frontend"])
