@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Globe2, Layers, Search, X } from 'lucide-react';
+import { Globe2, Layers, Moon, Search, Sun, X } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
 
 const TYPE_TABS = [
@@ -25,6 +25,8 @@ export default function Navbar({
   reader = null,
   onOpenLogin,
   onLogoutReader,
+  theme = 'dark',
+  onToggleTheme,
 }) {
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -41,32 +43,35 @@ export default function Navbar({
     onSearchSubmit?.();
   };
 
+  const isLight = theme === 'light';
+
   return (
     <>
-      {/* Sticky Solid-Glass Top Navbar */}
-      <header className="sticky top-0 left-0 right-0 z-40 w-full bg-[#090d1f]/95 backdrop-blur-xl border-b border-[var(--glass-border)] shadow-lg">
+      {/* Sticky Dark Glass Top Navbar */}
+      <header className="sticky top-0 left-0 right-0 z-40 w-full bg-[var(--wg-void)]/90 backdrop-blur-xl border-b border-[var(--wg-border)] shadow-lg">
         <div
           className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 transition-[padding] duration-200 flex flex-wrap items-center justify-between gap-2.5 ${
             scrolled ? 'py-2.5' : 'py-3'
           }`}
         >
-          {/* Brand */}
+          {/* Brand Logo */}
           <button
             type="button"
             onClick={onGoHome}
-            className="min-h-[44px] px-2 -ml-1 flex items-center gap-2.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B]"
-            aria-label="World Games Home"
+            className="min-h-[44px] px-1.5 -ml-1 flex items-center rounded-xl text-left cursor-pointer"
+            aria-label="World Game Home"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-[#FF6A2B] shrink-0" />
-            <span className="font-display font-bold uppercase tracking-tight text-2xl leading-none">
-              World Games
-            </span>
+            <img
+              src={isLight ? '/brand/logo-light.svg' : '/brand/logo-dark-transparent.svg'}
+              alt="World Game"
+              className="h-[30px] sm:h-[36px] w-auto"
+            />
           </button>
 
           {/* Desktop Type Switcher: All Games / Playbooks / News */}
           <nav
             aria-label="Content type switcher"
-            className="hidden md:flex items-center gap-1 p-1 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)]"
+            className="hidden md:flex items-center gap-1 p-1 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)]"
           >
             {TYPE_TABS.map((tab) => {
               const active = selectedType === tab.id;
@@ -75,15 +80,15 @@ export default function Navbar({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelectType(tab.id)}
-                  className={`relative min-h-[40px] px-3.5 rounded-lg text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B] ${
-                    active ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  className={`relative min-h-[40px] px-3.5 rounded-[10px] text-sm font-semibold transition-colors duration-150 cursor-pointer ${
+                    active ? 'text-white' : 'text-[var(--wg-muted)] hover:text-[var(--wg-text)]'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId={reduceMotion ? undefined : 'desktop-type-pill'}
                       transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }}
-                      className="absolute inset-0 rounded-lg bg-[var(--glass-bg-elevated)] border border-[var(--glass-top-edge)] shadow-sm"
+                      className="absolute inset-0 rounded-[10px] bg-[#7C3AED] shadow-sm"
                     />
                   )}
                   <span className="relative z-10">{tab.label}</span>
@@ -92,11 +97,11 @@ export default function Navbar({
             })}
           </nav>
 
-          {/* Category Dropdown, Region Dropdown & Search */}
+          {/* Category Dropdown, Region Dropdown, Search, Theme Toggle & Sign-In */}
           <div className="flex items-center gap-2">
             {/* Category Dropdown (Desktop) */}
-            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] focus-within:border-[#FF6A2B] bg-[var(--input-bg)] transition-colors">
-              <Layers className="w-3.5 h-3.5 text-[#FF6A2B] shrink-0" aria-hidden="true" />
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] focus-within:border-[#7C3AED] bg-[var(--wg-surface)] transition-colors">
+              <Layers className="w-3.5 h-3.5 text-[#7C3AED] shrink-0" aria-hidden="true" />
               <label htmlFor="nav-category-select" className="sr-only">
                 Filter by category
               </label>
@@ -104,13 +109,13 @@ export default function Navbar({
                 id="nav-category-select"
                 value={selectedCategory}
                 onChange={(e) => onSelectCategory?.(e.target.value)}
-                className="min-h-[42px] max-w-[165px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none cursor-pointer"
+                className="min-h-[42px] max-w-[165px] bg-transparent text-xs sm:text-sm font-medium text-[var(--wg-text)] outline-none cursor-pointer"
               >
-                <option value="All" className="bg-[#090d1f] text-white">
+                <option value="All" className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
                   All Categories
                 </option>
                 {categories.map((cat) => (
-                  <option key={cat} value={cat} className="bg-[#090d1f] text-white">
+                  <option key={cat} value={cat} className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
                     {shortenCategory(cat)}
                   </option>
                 ))}
@@ -119,8 +124,8 @@ export default function Navbar({
 
             {/* Region Dropdown (Desktop) */}
             {regions.length > 0 && (
-              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-xl border border-[var(--glass-border)] focus-within:border-[#FF6A2B] bg-[var(--input-bg)] transition-colors">
-                <Globe2 className="w-3.5 h-3.5 text-[#10B981] shrink-0" aria-hidden="true" />
+              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] focus-within:border-[#7C3AED] bg-[var(--wg-surface)] transition-colors">
+                <Globe2 className="w-3.5 h-3.5 text-[#A3E635] shrink-0" aria-hidden="true" />
                 <label htmlFor="nav-region-select" className="sr-only">
                   Filter by region
                 </label>
@@ -128,13 +133,13 @@ export default function Navbar({
                   id="nav-region-select"
                   value={selectedRegion}
                   onChange={(e) => onSelectRegion?.(e.target.value)}
-                  className="min-h-[42px] max-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none cursor-pointer"
+                  className="min-h-[42px] max-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-[var(--wg-text)] outline-none cursor-pointer"
                 >
-                  <option value="All" className="bg-[#090d1f] text-white">
+                  <option value="All" className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
                     All Regions
                   </option>
                   {regions.map((reg) => (
-                    <option key={reg} value={reg} className="bg-[#090d1f] text-white">
+                    <option key={reg} value={reg} className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
                       {reg}
                     </option>
                   ))}
@@ -145,17 +150,17 @@ export default function Navbar({
             {/* Search */}
             {searchOpen ? (
               <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
-                <label htmlFor="pitchside-search" className="sr-only">
+                <label htmlFor="wg-search" className="sr-only">
                   Search games, playbooks, or news
                 </label>
                 <input
-                  id="pitchside-search"
+                  id="wg-search"
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search games & news..."
                   autoFocus
-                  className="min-h-[44px] w-40 sm:w-48 px-3 rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-base text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6A2B]"
+                  className="min-h-[44px] w-40 sm:w-48 px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -164,7 +169,7 @@ export default function Navbar({
                     setSearchQuery('');
                   }}
                   aria-label="Close search"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-[var(--text-secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B]"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -174,9 +179,22 @@ export default function Navbar({
                 type="button"
                 onClick={() => setSearchOpen(true)}
                 aria-label="Open search"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[var(--glass-border)] bg-[var(--input-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B]"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] hover:text-[var(--wg-text)] transition-colors cursor-pointer"
               >
                 <Search className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Light / Dark Toggle */}
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                aria-label={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
+                title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-text)] hover:border-[#7C3AED] transition-colors cursor-pointer"
+              >
+                {isLight ? <Moon className="w-4 h-4 text-[#7C3AED]" /> : <Sun className="w-4 h-4 text-[#A3E635]" />}
               </button>
             )}
 
@@ -185,18 +203,20 @@ export default function Navbar({
                 type="button"
                 onClick={onLogoutReader}
                 title={`Signed in as ${reader.email} (click to sign out)`}
-                className="min-h-[40px] px-3.5 rounded-xl border border-[#FF6A2B]/60 bg-[#FF6A2B]/15 text-xs font-semibold text-white hover:bg-[#FF6A2B]/25 transition-colors truncate max-w-[140px]"
+                className="min-h-[40px] px-3.5 rounded-[12px] border border-[#7C3AED]/60 bg-[#7C3AED]/20 text-xs font-semibold text-[var(--wg-text)] hover:bg-[#7C3AED]/30 transition-colors truncate max-w-[140px] cursor-pointer"
               >
                 {reader.name || reader.email.split('@')[0]}
               </button>
-            ) : onOpenLogin && (
-              <button
-                type="button"
-                onClick={onOpenLogin}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[#FF6A2B] hover:bg-[#ff7d47] text-xs font-semibold text-white transition-colors whitespace-nowrap"
-              >
-                Sign in
-              </button>
+            ) : (
+              onOpenLogin && (
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="min-h-[44px] px-4 rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-xs font-semibold text-white transition-all whitespace-nowrap cursor-pointer"
+                >
+                  Sign in
+                </button>
+              )
             )}
           </div>
 
@@ -206,13 +226,11 @@ export default function Navbar({
               aria-label="Filter by category"
               value={selectedCategory}
               onChange={(e) => onSelectCategory?.(e.target.value)}
-              className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] focus:border-[#FF6A2B] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none"
+              className="flex-1 min-h-[40px] px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-medium text-[var(--wg-text)] outline-none"
             >
-              <option value="All" className="bg-[#090d1f] text-white">
-                All Categories
-              </option>
+              <option value="All">All Categories</option>
               {categories.map((cat) => (
-                <option key={cat} value={cat} className="bg-[#090d1f] text-white">
+                <option key={cat} value={cat}>
                   {shortenCategory(cat)}
                 </option>
               ))}
@@ -223,13 +241,11 @@ export default function Navbar({
                 aria-label="Filter by region"
                 value={selectedRegion}
                 onChange={(e) => onSelectRegion?.(e.target.value)}
-                className="flex-1 min-h-[40px] px-3 rounded-xl border border-[var(--glass-border)] focus:border-[#FF6A2B] bg-[var(--input-bg)] text-xs font-medium text-[var(--text-primary)] outline-none focus:outline-none focus-visible:outline-none"
+                className="flex-1 min-h-[40px] px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-medium text-[var(--wg-text)] outline-none"
               >
-                <option value="All" className="bg-[#090d1f] text-white">
-                  All Regions
-                </option>
+                <option value="All">All Regions</option>
                 {regions.map((reg) => (
-                  <option key={reg} value={reg} className="bg-[#090d1f] text-white">
+                  <option key={reg} value={reg}>
                     {reg}
                   </option>
                 ))}
@@ -244,7 +260,7 @@ export default function Navbar({
         aria-label="Mobile content switcher"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none"
       >
-        <div className="pointer-events-auto pitch-glass rounded-2xl p-1.5 grid grid-cols-3 gap-1">
+        <div className="pointer-events-auto wg-surface p-1.5 grid grid-cols-3 gap-1">
           {TYPE_TABS.map((tab) => {
             const active = selectedType === tab.id;
             return (
@@ -252,10 +268,8 @@ export default function Navbar({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectType(tab.id)}
-                className={`min-h-[44px] px-3 rounded-xl text-sm font-semibold whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6A2B] ${
-                  active
-                    ? 'bg-[#FF6A2B] text-white shadow-sm'
-                    : 'text-[var(--text-secondary)]'
+                className={`min-h-[44px] px-3 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                  active ? 'bg-[#7C3AED] text-white shadow-sm' : 'text-[var(--wg-muted)]'
                 }`}
               >
                 {tab.label}

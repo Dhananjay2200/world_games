@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, ArrowUpRight, Globe2, LoaderCircle, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
 import { sendFooterContactMail } from '../../services/api';
 
@@ -42,7 +42,7 @@ const SOCIAL_LINKS = [
   },
 ];
 
-export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome }) {
+export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome, theme = 'dark' }) {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -50,11 +50,11 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
   const [statusError, setStatusError] = useState(false);
   const [infoModal, setInfoModal] = useState(null);
   const currentYear = new Date().getFullYear();
+  const isLight = theme === 'light';
 
-  const topicList = (categories.length > 0
+  const topicList = categories.length > 0
     ? categories.slice(0, 8)
-    : ['Team Sports', 'Combat Sports', 'Racquet Sports', 'Board & Strategy', 'Traditional Games', 'Athletics']
-  );
+    : ['Team Sports', 'Combat Sports', 'Racquet Sports', 'Board & Strategy', 'Traditional Games', 'Athletics'];
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
@@ -77,36 +77,27 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
   return (
     <footer className="mt-14 pb-24 md:pb-10 px-3 sm:px-6 lg:px-8">
-      <div
-        className="max-w-7xl mx-auto pitch-glass rounded-[28px] p-6 sm:p-8 lg:p-10 text-[var(--text-primary)]"
-        style={{
-          backgroundImage:
-            'radial-gradient(ellipse 70% 50% at 15% 0%, rgba(16, 185, 129, 0.14) 0%, transparent 60%), radial-gradient(ellipse 65% 50% at 90% 10%, rgba(255, 106, 43, 0.12) 0%, transparent 55%)',
-        }}
-      >
+      <div className="max-w-7xl mx-auto bg-[var(--wg-surface)] border border-[var(--wg-border)] rounded-[28px] p-6 sm:p-8 lg:p-10 text-[var(--wg-text)] shadow-[var(--wg-shadow)]">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.05fr_1.35fr_0.75fr_1fr] gap-8 items-start">
           {/* 1. Brand Column */}
           <div className="space-y-4">
             <button
               type="button"
               onClick={onGoHome}
-              className="group w-full text-left bg-[var(--input-bg)] rounded-[28px] p-5 border border-[var(--glass-border)] flex items-center gap-4 cursor-pointer transition-colors hover:border-[#FF6A2B]/60"
+              className="w-full text-left bg-[var(--wg-void)] rounded-[12px] p-5 border border-[var(--wg-border)] flex flex-col gap-2 cursor-pointer transition-colors hover:border-[#7C3AED]/70"
             >
-              <span className="w-12 h-12 rounded-full bg-[#FF6A2B] text-white flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:rotate-45 shadow-md">
-                <Globe2 className="w-6 h-6" />
+              <img
+                src={isLight ? '/brand/logo-light.svg' : '/brand/logo-dark-transparent.svg'}
+                alt="World Game"
+                className="h-8 w-auto self-start"
+              />
+              <span className="text-xs text-[var(--wg-muted)]">
+                Games from every corner of the world
               </span>
-              <div>
-                <div className="font-display text-2xl font-bold tracking-tight leading-none text-[var(--text-primary)]">
-                  World <span className="text-[#FF6A2B]">Games</span>
-                </div>
-                <div className="text-xs text-[var(--text-muted)] mt-1">
-                  Playbooks &amp; stories from every arena
-                </div>
-              </div>
             </button>
 
-            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-              Definitive sports playbooks, traditional games, rules, and breaking global dispatches shared with readers worldwide.
+            <p className="text-sm text-[var(--wg-muted)] leading-relaxed">
+              Game news, releases, updates, playbooks, esports, Indian gaming, and global guides.
             </p>
 
             <div className="flex items-center gap-2.5">
@@ -116,8 +107,8 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   href={s.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={`World Games on ${s.name}`}
-                  className="w-[46px] h-[46px] rounded-[14px] bg-[var(--input-bg)] border border-[var(--glass-border)] text-[var(--text-secondary)] hover:text-[#FF6A2B] hover:border-[#FF6A2B]/60 flex items-center justify-center transition-colors"
+                  aria-label={`World Game on ${s.name}`}
+                  className="w-11 h-11 rounded-[12px] bg-[var(--wg-input-bg)] border border-[var(--wg-border)] text-[var(--wg-muted)] hover:text-[#7C3AED] hover:border-[#7C3AED]/60 flex items-center justify-center transition-colors"
                 >
                   {s.icon}
                 </a>
@@ -127,7 +118,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
           {/* 2. Explore Topics Column */}
           <div className="space-y-4">
-            <h3 className="text-center font-display text-xl font-bold uppercase tracking-tight text-[var(--text-primary)]">
+            <h3 className="text-center font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
               Explore Topics
             </h3>
             <div className="grid grid-cols-2 gap-x-6 gap-y-2.5">
@@ -136,7 +127,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   key={cat}
                   type="button"
                   onClick={() => onSelectCategory?.(cat)}
-                  className="group cursor-pointer text-left text-sm font-medium text-[var(--text-secondary)] hover:text-[#FF6A2B] transition-all duration-200 hover:translate-x-1 inline-flex items-center justify-between gap-1 py-1"
+                  className="group cursor-pointer text-left text-sm font-medium text-[var(--wg-muted)] hover:text-[#7C3AED] dark:hover:text-[#A3E635] transition-all duration-200 hover:translate-x-1 inline-flex items-center justify-between gap-1 py-1"
                 >
                   <span className="truncate">{shortenCategory(cat) || cat}</span>
                   <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0" />
@@ -145,7 +136,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               <button
                 type="button"
                 onClick={onOpenAll}
-                className="col-span-2 mt-2 pt-2 border-t border-[var(--divider)] cursor-pointer text-center text-sm font-bold text-[#FF6A2B] hover:underline inline-flex items-center justify-center gap-1"
+                className="col-span-2 mt-2 pt-2 border-t border-[var(--wg-border)] cursor-pointer text-center text-sm font-bold text-[#7C3AED] hover:underline inline-flex items-center justify-center gap-1"
               >
                 <span>All stories</span>
                 <ArrowUpRight className="w-4 h-4" />
@@ -155,7 +146,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
           {/* 3. Quick Links Column */}
           <div className="space-y-4">
-            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[var(--text-primary)]">
+            <h3 className="font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
               Quick Links
             </h3>
             <div className="flex flex-col items-start gap-2.5">
@@ -169,7 +160,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   key={lnk.label}
                   type="button"
                   onClick={lnk.action}
-                  className="group cursor-pointer text-sm font-medium text-[var(--text-secondary)] hover:text-[#FF6A2B] transition-all duration-200 hover:translate-x-1 inline-flex items-center gap-1.5 py-1"
+                  className="group cursor-pointer text-sm font-medium text-[var(--wg-muted)] hover:text-[#7C3AED] transition-all duration-200 hover:translate-x-1 inline-flex items-center gap-1.5 py-1"
                 >
                   <span>{lnk.label}</span>
                   <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
@@ -180,11 +171,11 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
           {/* 4. Reach Us Column */}
           <div className="space-y-4">
-            <h3 className="font-display text-xl font-bold uppercase tracking-tight text-[var(--text-primary)]">
+            <h3 className="font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
               Reach Us
             </h3>
-            <div className="bg-[var(--input-bg)] rounded-2xl p-4 border border-[var(--glass-border)] space-y-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="bg-[var(--wg-input-bg)] rounded-[12px] p-4 border border-[var(--wg-border)] space-y-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--wg-muted)]">
                 SEND US A MAIL
               </div>
               <form onSubmit={handleSubscribe} className="space-y-2.5">
@@ -194,7 +185,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Your message (optional)"
                   aria-label="Your message"
-                  className="w-full h-9 px-3.5 rounded-xl bg-[#070a18]/80 border border-[var(--glass-border)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#FF6A2B]"
+                  className="w-full h-9 px-3.5 rounded-[12px] bg-[var(--wg-surface)] border border-[var(--wg-border)] text-xs text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
                 />
                 <div className="flex items-center gap-2">
                   <label htmlFor="wg-footer-email" className="sr-only">Your email</label>
@@ -205,34 +196,38 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Your email"
-                    className="flex-1 min-w-0 h-10 px-4 rounded-full bg-[#070a18]/80 border border-[var(--glass-border)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[#FF6A2B]"
+                    className="flex-1 min-w-0 h-11 px-4 rounded-full bg-[var(--wg-surface)] border border-[var(--wg-border)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={sending}
                     aria-label="Send mail"
-                    className="w-10 h-10 rounded-full bg-[#FF6A2B] hover:bg-[#ff7d47] disabled:opacity-60 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    className="w-11 h-11 rounded-full bg-[#7C3AED] hover:brightness-110 disabled:opacity-60 text-white flex items-center justify-center shrink-0 cursor-pointer transition-all"
                   >
-                    {sending ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                    {sending ? (
+                      <img src="/brand/loader.svg" alt="" className="w-5 h-5" />
+                    ) : (
+                      <ArrowRight className="w-4 h-4" />
+                    )}
                   </button>
                 </div>
               </form>
               {statusMsg && (
-                <p className={`text-xs font-medium ${statusError ? 'text-rose-400' : 'text-[#10B981]'}`}>{statusMsg}</p>
+                <p className={`text-xs font-medium ${statusError ? 'text-rose-400' : 'text-[#A3E635]'}`}>{statusMsg}</p>
               )}
             </div>
           </div>
         </div>
 
         {/* Bottom Divider Bar */}
-        <div className="mt-8 pt-5 border-t border-[var(--divider)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
+        <div className="mt-8 pt-5 border-t border-[var(--wg-border)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--wg-muted)]">
           <div>
             &copy; {currentYear}{' '}
             <a
               href="https://kalpitevolution.com/"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-[#FF6A2B] hover:underline"
+              className="font-semibold text-[#7C3AED] hover:underline"
             >
               Kalpit Evolution
             </a>
@@ -242,9 +237,9 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           <button
             type="button"
             onClick={() => setInfoModal('privacy')}
-            className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] hover:text-[#FF6A2B] cursor-pointer"
+            className="inline-flex items-center gap-1.5 font-semibold text-[var(--wg-text)] hover:text-[#7C3AED] cursor-pointer"
           >
-            <ShieldCheck className="w-4 h-4 text-[#FF6A2B]" />
+            <ShieldCheck className="w-4 h-4 text-[#7C3AED]" />
             <span>Privacy Policy</span>
           </button>
         </div>
@@ -260,29 +255,29 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="pitch-glass-elevated text-[var(--text-primary)] max-w-lg w-full rounded-3xl p-6 shadow-2xl space-y-4"
+            className="wg-surface text-[var(--wg-text)] max-w-lg w-full p-6 shadow-2xl space-y-4"
           >
-            <div className="flex items-center justify-between border-b border-[var(--divider)] pb-3">
-              <h3 className="font-display text-2xl font-bold uppercase">
+            <div className="flex items-center justify-between border-b border-[var(--wg-border)] pb-3">
+              <h3 className="font-display text-xl font-bold">
                 {infoModal === 'privacy'
                   ? 'Privacy Policy · worldgame.in'
                   : infoModal === 'about'
-                  ? 'About World Games'
+                  ? 'About World Game'
                   : 'Contact Us'}
               </h3>
               <button
                 type="button"
                 onClick={() => setInfoModal(null)}
-                className="px-3 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--glass-border)] text-xs font-bold cursor-pointer"
+                className="px-3 py-1.5 rounded-[12px] bg-[var(--wg-input-bg)] border border-[var(--wg-border)] text-xs font-bold cursor-pointer"
               >
                 Close
               </button>
             </div>
-            <div className="text-sm text-[var(--text-secondary)] leading-relaxed space-y-2">
+            <div className="text-sm text-[var(--wg-muted)] leading-relaxed space-y-2">
               {infoModal === 'privacy' ? (
                 <>
                   <p>
-                    World Games collects aggregate visit telemetry (path, device family, approximate state/country, session duration, and AI/bot crawler identification) solely to improve editorial coverage and site reliability.
+                    World Game collects aggregate visit telemetry (path, device family, approximate state/country, session duration, and AI/bot crawler identification) solely to improve editorial coverage and site reliability.
                   </p>
                   <p>
                     Reader likes, shares, comments, and newsletter signups are stored without third-party ad tracking.
@@ -290,12 +285,12 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                 </>
               ) : infoModal === 'about' ? (
                 <p>
-                  World Games (worldgame.in) publishes 12-section sports playbooks, traditional game profiles, and verified breaking sports news across global arenas, developed by Kalpit Evolution.
+                  World Game (worldgame.in) publishes game playbooks, news, releases, esports coverage, and global gaming guides, developed by Kalpit Evolution.
                 </p>
               ) : (
                 <p>
-                  Reach our editorial and engineering team at <span className="font-semibold">hello@worldgame.in</span> or via{' '}
-                  <a href="https://kalpitevolution.com/" target="_blank" rel="noopener noreferrer" className="text-[#FF6A2B] font-semibold hover:underline">
+                  Reach our editorial and engineering team at <span className="font-semibold text-[var(--wg-text)]">hello@worldgame.in</span> or via{' '}
+                  <a href="https://kalpitevolution.com/" target="_blank" rel="noopener noreferrer" className="text-[#7C3AED] font-semibold hover:underline">
                     kalpitevolution.com
                   </a>.
                 </p>
