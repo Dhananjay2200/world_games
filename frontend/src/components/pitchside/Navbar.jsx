@@ -1,7 +1,105 @@
-import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { Globe2, Layers, Moon, Search, Sun, User, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { ChevronDown, Globe2, Layers, Moon, Search, Sun, User, X } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
+
+function ThemedDropdown({
+  label,
+  value,
+  options,
+  onChange,
+  icon: Icon,
+  iconClass = '',
+  align = 'left',
+  className = '',
+  triggerClass = '',
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const current = options.find((o) => o.value === value) || options[0];
+
+  return (
+    <div ref={containerRef} className={`relative ${className}`}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={`flex items-center justify-between gap-1.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-medium text-[var(--wg-text)] cursor-pointer transition-colors ${triggerClass}`}
+      >
+        <span className="flex items-center gap-1.5 min-w-0">
+          {Icon && <Icon className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} aria-hidden="true" />}
+          <span className="truncate">{current?.label}</span>
+        </span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[var(--wg-muted)] shrink-0 transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="listbox"
+            aria-label={label}
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.15 }}
+            className={`absolute ${
+              align === 'right' ? 'right-0' : 'left-0'
+            } top-[calc(100%+6px)] z-50 w-[min(calc(100vw-2rem),280px)] max-h-[55vh] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-1.5 shadow-2xl`}
+          >
+            <div className="flex flex-col gap-0.5">
+              {options.map((opt) => {
+                const active = opt.value === value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => {
+                      onChange?.(opt.value);
+                      setOpen(false);
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-[10px] text-xs font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#7C3AED] text-white font-semibold'
+                        : 'text-[var(--wg-text)] hover:bg-[#7C3AED]/15'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
 const TYPE_TABS = [
   { id: 'All', label: 'All Games' },
@@ -102,51 +200,35 @@ export default function Navbar({
           {/* Category Dropdown, Region Dropdown, Search, Theme Toggle & Sign-In */}
           <div className="flex items-center gap-2">
             {/* Category Dropdown (Desktop) */}
-            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] transition-colors">
-              <Layers className="w-3.5 h-3.5 text-[#7C3AED] shrink-0" aria-hidden="true" />
-              <label htmlFor="nav-category-select" className="sr-only">
-                Filter by category
-              </label>
-              <select
-                id="nav-category-select"
-                value={selectedCategory}
-                onChange={(e) => onSelectCategory?.(e.target.value)}
-                className="min-h-[42px] max-w-[165px] bg-transparent text-xs sm:text-sm font-medium text-[var(--wg-text)] outline-none cursor-pointer"
-              >
-                <option value="All" className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
-                  All Categories
-                </option>
-                {categories.map((cat) => (
-                  <option key={cat} value={cat} className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
-                    {shortenCategory(cat)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <ThemedDropdown
+              label="Filter by category"
+              value={selectedCategory}
+              onChange={(val) => onSelectCategory?.(val)}
+              icon={Layers}
+              iconClass="text-[#7C3AED]"
+              className="hidden lg:block"
+              triggerClass="min-h-[42px] px-2.5 max-w-[185px] sm:text-sm"
+              options={[
+                { value: 'All', label: 'All Categories' },
+                ...categories.map((cat) => ({ value: cat, label: shortenCategory(cat) })),
+              ]}
+            />
 
             {/* Region Dropdown (Desktop) */}
             {regions.length > 0 && (
-              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] transition-colors">
-                <Globe2 className="w-3.5 h-3.5 text-[#A3E635] shrink-0" aria-hidden="true" />
-                <label htmlFor="nav-region-select" className="sr-only">
-                  Filter by region
-                </label>
-                <select
-                  id="nav-region-select"
-                  value={selectedRegion}
-                  onChange={(e) => onSelectRegion?.(e.target.value)}
-                  className="min-h-[42px] max-w-[140px] bg-transparent text-xs sm:text-sm font-medium text-[var(--wg-text)] outline-none cursor-pointer"
-                >
-                  <option value="All" className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
-                    All Regions
-                  </option>
-                  {regions.map((reg) => (
-                    <option key={reg} value={reg} className="bg-[var(--wg-surface)] text-[var(--wg-text)]">
-                      {reg}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <ThemedDropdown
+                label="Filter by region"
+                value={selectedRegion}
+                onChange={(val) => onSelectRegion?.(val)}
+                icon={Globe2}
+                iconClass="text-[#A3E635]"
+                className="hidden xl:block"
+                triggerClass="min-h-[42px] px-2.5 max-w-[160px] sm:text-sm"
+                options={[
+                  { value: 'All', label: 'All Regions' },
+                  ...regions.map((reg) => ({ value: reg, label: reg })),
+                ]}
+              />
             )}
 
             {/* Date Picker (Desktop) */}
@@ -294,34 +376,32 @@ export default function Navbar({
 
           {/* Mobile / Tablet Compact Dropdowns Row */}
           <div className="w-full flex lg:hidden items-center gap-2 pb-1">
-            <select
-              aria-label="Filter by category"
+            <ThemedDropdown
+              label="Filter by category"
               value={selectedCategory}
-              onChange={(e) => onSelectCategory?.(e.target.value)}
-              className="flex-1 min-w-0 min-h-[40px] px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-medium text-[var(--wg-text)] outline-none truncate"
-            >
-              <option value="All">All Categories</option>
-              {categories.map((cat) => (
-                <option key={cat} value={cat}>
-                  {shortenCategory(cat)}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => onSelectCategory?.(val)}
+              align="left"
+              className="flex-1 min-w-0"
+              triggerClass="w-full min-h-[40px] px-2.5"
+              options={[
+                { value: 'All', label: 'All Categories' },
+                ...categories.map((cat) => ({ value: cat, label: shortenCategory(cat) })),
+              ]}
+            />
 
             {regions.length > 0 && (
-              <select
-                aria-label="Filter by region"
+              <ThemedDropdown
+                label="Filter by region"
                 value={selectedRegion}
-                onChange={(e) => onSelectRegion?.(e.target.value)}
-                className="flex-1 min-w-0 min-h-[40px] px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-medium text-[var(--wg-text)] outline-none truncate"
-              >
-                <option value="All">All Regions</option>
-                {regions.map((reg) => (
-                  <option key={reg} value={reg}>
-                    {reg}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => onSelectRegion?.(val)}
+                align="right"
+                className="flex-1 min-w-0"
+                triggerClass="w-full min-h-[40px] px-2.5"
+                options={[
+                  { value: 'All', label: 'All Regions' },
+                  ...regions.map((reg) => ({ value: reg, label: reg })),
+                ]}
+              />
             )}
 
             {onSelectDate && (
