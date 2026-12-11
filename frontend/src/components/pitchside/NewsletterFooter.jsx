@@ -217,7 +217,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
         </div>
 
         {/* Bottom Divider Bar */}
-        <div className="mt-8 pt-5 border-t border-[var(--wg-border)] flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-3 text-xs text-[var(--wg-muted)] text-center sm:text-left">
+        <div className="mt-8 pt-5 border-t border-[var(--wg-border)] flex items-center justify-center gap-3 text-xs text-[var(--wg-muted)] text-center">
           <div>
             &copy; {currentYear} World Game. All rights reserved. | Developed by{' '}
             <a
