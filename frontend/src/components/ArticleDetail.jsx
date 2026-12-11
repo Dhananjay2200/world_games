@@ -272,30 +272,8 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
           </span>
         </div>
 
-        {/* Lead Summary */}
-        {article.summary && (
-          <p className="mt-6 text-base sm:text-lg text-[var(--wg-text)]/90 leading-relaxed border-l-4 border-[#7C3AED] pl-4 py-2 bg-[var(--wg-surface)] rounded-r-[12px]">
-            {article.summary}
-          </p>
-        )}
-
-        {/* Key Takeaways Box */}
-        {keyTakeaways.length > 0 && (
-          <div className="mt-6 rounded-[12px] border border-[#7C3AED]/30 bg-[#7C3AED]/10 p-5">
-            <h2 className="font-display text-sm font-bold flex items-center gap-2 text-[var(--wg-text)] mb-2.5">
-              <Sparkles className="w-4 h-4 text-[#A3E635]" />
-              Key Takeaways
-            </h2>
-            <ul className="list-disc pl-5 space-y-1 text-sm text-[var(--wg-text)]/90">
-              {keyTakeaways.map((k, idx) => (
-                <li key={idx}>{k}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* Crisp Media Container */}
-        <figure className="my-8 rounded-2xl overflow-hidden border border-[#232A38] bg-[#151A23] shadow-2xl">
+        {/* Crisp Media Container (right after heading) */}
+        <figure className="my-6 rounded-2xl overflow-hidden border border-[#232A38] bg-[#151A23] shadow-2xl">
           <div className="aspect-video w-full overflow-hidden bg-[#0B0E14]">
             <img
               src={getSafeImageUrl(article.primary_image_url)}
@@ -320,6 +298,28 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
             </figcaption>
           )}
         </figure>
+
+        {/* Lead Summary */}
+        {article.summary && (
+          <p className="mt-6 text-base sm:text-lg text-[var(--wg-text)]/90 leading-relaxed border-l-4 border-[#7C3AED] pl-4 py-2 bg-[var(--wg-surface)] rounded-r-[12px]">
+            {article.summary}
+          </p>
+        )}
+
+        {/* Key Takeaways Box */}
+        {keyTakeaways.length > 0 && (
+          <div className="mt-6 rounded-[12px] border border-[#7C3AED]/30 bg-[#7C3AED]/10 p-5">
+            <h2 className="font-display text-sm font-bold flex items-center gap-2 text-[var(--wg-text)] mb-2.5">
+              <Sparkles className="w-4 h-4 text-[#A3E635]" />
+              Key Takeaways
+            </h2>
+            <ul className="list-disc pl-5 space-y-1 text-sm text-[var(--wg-text)]/90">
+              {keyTakeaways.map((k, idx) => (
+                <li key={idx}>{k}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* Full Article Markdown Body */}
         <div className="prose-arena text-[#F3F4F6]/90">
