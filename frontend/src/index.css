@@ -129,6 +129,12 @@ body {
   box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.35);
 }
 
+header :is(button, a, select, input, [tabindex]):focus,
+header :is(button, a, select, input, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;

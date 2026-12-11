@@ -102,7 +102,7 @@ export default function Navbar({
           {/* Category Dropdown, Region Dropdown, Search, Theme Toggle & Sign-In */}
           <div className="flex items-center gap-2">
             {/* Category Dropdown (Desktop) */}
-            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] focus-within:border-[#7C3AED] bg-[var(--wg-surface)] transition-colors">
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] transition-colors">
               <Layers className="w-3.5 h-3.5 text-[#7C3AED] shrink-0" aria-hidden="true" />
               <label htmlFor="nav-category-select" className="sr-only">
                 Filter by category
@@ -126,7 +126,7 @@ export default function Navbar({
 
             {/* Region Dropdown (Desktop) */}
             {regions.length > 0 && (
-              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] focus-within:border-[#7C3AED] bg-[var(--wg-surface)] transition-colors">
+              <div className="hidden xl:flex items-center gap-1.5 px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] transition-colors">
                 <Globe2 className="w-3.5 h-3.5 text-[#A3E635] shrink-0" aria-hidden="true" />
                 <label htmlFor="nav-region-select" className="sr-only">
                   Filter by region
@@ -151,7 +151,7 @@ export default function Navbar({
 
             {/* Date Picker (Desktop) */}
             {onSelectDate && (
-              <div className="relative hidden lg:flex items-center gap-1 px-2.5 rounded-[12px] border border-[var(--wg-border)] focus-within:border-[#7C3AED] bg-[var(--wg-surface)] transition-colors">
+              <div className="relative hidden lg:flex items-center gap-1 px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] transition-colors">
                 <input
                   type="date"
                   placeholder="dd/mm/yyyy"
