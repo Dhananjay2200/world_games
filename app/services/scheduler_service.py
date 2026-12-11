@@ -178,7 +178,7 @@ class SchedulerService:
                 if daily_count >= daily_limit:
                     logger.info(f"Daily quota reached ({daily_count}/{daily_limit}). Sleeping until next window.")
                     if state and not _stop_event.is_set():
-                        state.next_run_at = datetime.utcnow() + timedelta(seconds=600)
+                        state.next_run_at = None
                         db.commit()
                         cache_service.invalidate("stats:")
                     await asyncio.wait_for(_stop_event.wait(), timeout=600)
