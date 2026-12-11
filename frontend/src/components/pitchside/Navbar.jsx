@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown, Globe2, Layers, Moon, Search, Sun, User, X } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
@@ -15,12 +16,30 @@ function ThemedDropdown({
   triggerClass = '',
 }) {
   const [open, setOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
   const containerRef = useRef(null);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const update = () => setIsMobile(mq.matches);
+    update();
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) setOpen(false);
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target) &&
+        (!menuRef.current || !menuRef.current.contains(e.target))
+      ) {
+        setOpen(false);
+      }
     };
     const onKey = (e) => {
       if (e.key === 'Escape') setOpen(false);
@@ -34,6 +53,51 @@ function ThemedDropdown({
   }, [open]);
 
   const current = options.find((o) => o.value === value) || options[0];
+
+  const listboxPanel = (
+    <motion.div
+      ref={menuRef}
+      role="listbox"
+      aria-label={label}
+      onClick={(e) => e.stopPropagation()}
+      initial={{ opacity: 0, y: -6, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -4, scale: 0.98 }}
+      transition={{ duration: 0.15 }}
+      className={
+        isMobile
+          ? 'w-full max-w-[340px] max-h-[65vh] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-2 shadow-2xl'
+          : `w-[min(calc(100vw-2rem),280px)] absolute ${
+              align === 'right' ? 'right-0' : 'left-0'
+            } top-[calc(100%+6px)] z-50 max-h-[55vh] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-1.5 shadow-2xl`
+      }
+    >
+      <div className="flex flex-col gap-0.5">
+        {options.map((opt) => {
+          const active = opt.value === value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="option"
+              aria-selected={active}
+              onClick={() => {
+                onChange?.(opt.value);
+                setOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 sm:py-2 rounded-[10px] text-sm sm:text-xs font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#7C3AED] text-white font-semibold'
+                  : 'text-[var(--wg-text)] hover:bg-[#7C3AED]/15'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </motion.div>
+  );
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
@@ -57,52 +121,22 @@ function ThemedDropdown({
         />
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <div
-            onClick={() => setOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 sm:static sm:inset-auto sm:block sm:p-0 sm:bg-transparent"
-          >
-            <motion.div
-              role="listbox"
-              aria-label={label}
-              onClick={(e) => e.stopPropagation()}
-              initial={{ opacity: 0, y: -6, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4, scale: 0.98 }}
-              transition={{ duration: 0.15 }}
-              className={`w-full max-w-[340px] sm:w-[min(calc(100vw-2rem),280px)] sm:absolute ${
-                align === 'right' ? 'sm:right-0' : 'sm:left-0'
-              } sm:top-[calc(100%+6px)] z-50 max-h-[65vh] sm:max-h-[55vh] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-1.5 shadow-2xl`}
-            >
-              <div className="flex flex-col gap-0.5">
-                {options.map((opt) => {
-                  const active = opt.value === value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={active}
-                      onClick={() => {
-                        onChange?.(opt.value);
-                        setOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2.5 sm:py-2 rounded-[10px] text-sm sm:text-xs font-medium transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#7C3AED] text-white font-semibold'
-                          : 'text-[var(--wg-text)] hover:bg-[#7C3AED]/15'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {isMobile
+        ? typeof document !== 'undefined' &&
+          createPortal(
+            <AnimatePresence>
+              {open && (
+                <div
+                  onClick={() => setOpen(false)}
+                  className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55"
+                >
+                  {listboxPanel}
+                </div>
+              )}
+            </AnimatePresence>,
+            document.body
+          )
+        : <AnimatePresence>{open && listboxPanel}</AnimatePresence>}
     </div>
   );
 }
