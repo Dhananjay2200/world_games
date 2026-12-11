@@ -105,7 +105,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={`World Game on ${s.name}`}
-                  className="w-11 h-11 rounded-[12px] bg-[var(--wg-input-bg)] border border-[var(--wg-border)] text-[var(--wg-muted)] hover:text-[#7C3AED] hover:border-[#7C3AED]/60 flex items-center justify-center transition-colors"
+                  className="w-11 h-11 rounded-full bg-[var(--wg-input-bg)] border border-[var(--wg-border)] text-[var(--wg-muted)] hover:text-[#7C3AED] hover:border-[#7C3AED]/60 flex items-center justify-center transition-colors"
                 >
                   {s.icon}
                 </a>
@@ -142,11 +142,11 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           </div>
 
           {/* 3. Quick Links Column */}
-          <div className="space-y-4">
+          <div className="space-y-4 text-center md:text-left">
             <h3 className="font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
               Quick Links
             </h3>
-            <div className="flex flex-col items-start gap-2.5">
+            <div className="flex flex-col items-center md:items-start gap-2.5">
               {[
                 { label: 'Home', action: onGoHome },
                 { label: 'About Us', action: () => setInfoModal('about') },
@@ -219,7 +219,8 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
         {/* Bottom Divider Bar */}
         <div className="mt-8 pt-5 border-t border-[var(--wg-border)] flex items-center justify-center gap-3 text-xs text-[var(--wg-muted)] text-center">
           <div>
-            &copy; {currentYear} World Game. All rights reserved. | Developed by{' '}
+            &copy; {currentYear} World Game. All rights reserved.<span className="hidden md:inline"> |</span>{' '}
+            Developed by{' '}
             <a
               href="https://kalpitevolution.com/"
               target="_blank"

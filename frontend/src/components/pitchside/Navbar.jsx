@@ -204,7 +204,7 @@ export default function Navbar({
               type="button"
               onClick={() => setSearchOpen((prev) => !prev)}
               aria-label={searchOpen ? 'Close search' : 'Open search'}
-              className={`${searchOpen ? 'md:hidden' : ''} min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] hover:text-[var(--wg-text)] transition-colors cursor-pointer`}
+              className={`${searchOpen ? 'md:hidden' : ''} min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full md:rounded-[12px] md:border md:border-[var(--wg-border)] md:bg-[var(--wg-surface)] text-[var(--wg-muted)] hover:text-[var(--wg-text)] transition-colors cursor-pointer`}
             >
               {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
             </button>
@@ -216,7 +216,7 @@ export default function Navbar({
                 onClick={onToggleTheme}
                 aria-label={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
                 title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-text)] hover:border-[#7C3AED] transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full md:rounded-[12px] md:border md:border-[var(--wg-border)] md:bg-[var(--wg-surface)] text-[var(--wg-text)] md:hover:border-[#7C3AED] transition-colors cursor-pointer"
               >
                 {isLight ? <Moon className="w-4 h-4 text-[#7C3AED]" /> : <Sun className="w-4 h-4 text-[#A3E635]" />}
               </button>
@@ -228,7 +228,7 @@ export default function Navbar({
                 onClick={onLogoutReader}
                 aria-label="Sign out"
                 title={`Signed in as ${reader.email || reader.name} (click to sign out)`}
-                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[12px] border border-[#7C3AED]/60 bg-[#7C3AED]/20 text-xs font-bold text-[var(--wg-text)] hover:bg-[#7C3AED]/30 transition-colors cursor-pointer flex items-center justify-center"
+                className="min-w-[44px] min-h-[44px] px-2.5 rounded-full md:rounded-[12px] md:border md:border-[#7C3AED]/60 md:bg-[#7C3AED]/20 text-xs font-bold text-[var(--wg-text)] md:hover:bg-[#7C3AED]/30 transition-colors cursor-pointer flex items-center justify-center"
               >
                 {(reader.name || reader.email || 'U').slice(0, 2).toUpperCase()}
               </button>
@@ -239,7 +239,7 @@ export default function Navbar({
                   onClick={onOpenLogin}
                   aria-label="Sign in"
                   title="Sign in"
-                  className="min-w-[44px] min-h-[44px] rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-white transition-all flex items-center justify-center cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] rounded-full md:rounded-[12px] md:bg-[#7C3AED] md:hover:brightness-110 text-[var(--wg-text)] md:text-white transition-all flex items-center justify-center cursor-pointer"
                 >
                   <User className="w-4 h-4" />
                 </button>
@@ -315,13 +315,25 @@ export default function Navbar({
             )}
 
             {onSelectDate && (
-              <input
-                type="date"
-                aria-label="Filter stories by date"
-                value={selectedDate}
-                onChange={(e) => onSelectDate(e.target.value)}
-                className="min-h-[40px] px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-medium text-[var(--wg-text)] outline-none"
-              />
+              <div className="relative flex items-center min-h-[40px] px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)]">
+                <input
+                  type="date"
+                  placeholder="dd/mm/yyyy"
+                  aria-label="Filter stories by date"
+                  value={selectedDate}
+                  onChange={(e) => onSelectDate(e.target.value)}
+                  className={`min-h-[38px] bg-transparent text-xs font-medium outline-none cursor-pointer ${
+                    selectedDate
+                      ? 'text-[var(--wg-text)]'
+                      : 'text-transparent [&::-webkit-datetime-edit]:text-transparent'
+                  }`}
+                />
+                {!selectedDate && (
+                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--wg-muted)]">
+                    dd/mm/yyyy
+                  </span>
+                )}
+              </div>
             )}
           </div>
         </div>
