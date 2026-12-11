@@ -91,9 +91,6 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                 alt="World Game"
                 className="h-8 w-auto self-start"
               />
-              <span className="text-xs text-[var(--wg-muted)]">
-                Games from every corner of the world
-              </span>
             </button>
 
             <p className="text-sm text-[var(--wg-muted)] leading-relaxed">
