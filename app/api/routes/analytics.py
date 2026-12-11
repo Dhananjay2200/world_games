@@ -143,14 +143,22 @@ def classify_traffic_source(referrer: str = "", user_agent: str = "", path: str 
             return "Grok", "ai_search"
         if "you.com" in host or "phind.com" in host:
             return host.split(".")[0].capitalize(), "ai_search"
-        if "google." in host:
+        if "google." in host or "ampproject.org" in host:
             return "Google", "search_engine"
         if "bing.com" in host:
             return "Bing", "search_engine"
         if "duckduckgo.com" in host:
             return "DuckDuckGo", "search_engine"
-        if "search.yahoo.com" in host:
+        if "search.yahoo.com" in host or "yahoo." in host:
             return "Yahoo", "search_engine"
+        if "search.brave.com" in host:
+            return "Brave Search", "search_engine"
+        if "ecosia.org" in host:
+            return "Ecosia", "search_engine"
+        if "yandex." in host:
+            return "Yandex", "search_engine"
+        if "baidu.com" in host:
+            return "Baidu", "search_engine"
         if any(s in host for s in ("t.co", "twitter.com", "x.com", "facebook.com", "l.facebook.com", "instagram.com", "linkedin.com", "reddit.com", "pinterest.com", "whatsapp.com")):
             return "Social Media", "social"
         if "worldgame.in" in host or "localhost" in host or "127.0.0.1" in host:
@@ -374,17 +382,43 @@ def track_visit(
 
 @router.get("/traffic")
 def get_traffic_analytics(
-    days: int = Query(30, ge=1, le=365),
+    days: int = Query(30, ge=1, le=3650),
+    start_date: Optional[str] = Query(None),
+    end_date: Optional[str] = Query(None),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
     _: dict = Depends(require_admin),
 ) -> Dict[str, Any]:
-    cutoff = datetime.utcnow() - timedelta(days=days)
-    total_visits = db.query(func.count(TrafficEvent.id)).filter(TrafficEvent.created_at >= cutoff).scalar() or 0
+    now_utc = datetime.utcnow()
+    now_ist = datetime.now(IST)
+    today_ist_start_utc = datetime(now_ist.year, now_ist.month, now_ist.day, tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
+
+    start_dt = now_utc - timedelta(days=days)
+    end_dt = None
+    if start_date:
+        try:
+            d1 = datetime.strptime(start_date[:10], "%Y-%m-%d").replace(tzinfo=IST)
+            start_dt = d1.astimezone(timezone.utc).replace(tzinfo=None)
+        except Exception:
+            pass
+    if end_date:
+        try:
+            d2 = datetime.strptime(end_date[:10], "%Y-%m-%d").replace(tzinfo=IST) + timedelta(days=1)
+            end_dt = d2.astimezone(timezone.utc).replace(tzinfo=None)
+        except Exception:
+            pass
+
+    q_filter = [TrafficEvent.created_at >= start_dt]
+    if end_dt is not None:
+        q_filter.append(TrafficEvent.created_at < end_dt)
+
+    total_visits = db.query(func.count(TrafficEvent.id)).filter(*q_filter).scalar() or 0
+    total_visits_all_time = db.query(func.count(TrafficEvent.id)).scalar() or 0
+    today_visits = db.query(func.count(TrafficEvent.id)).filter(TrafficEvent.created_at >= today_ist_start_utc).scalar() or 0
 
     source_rows = (
         db.query(TrafficEvent.source_name, TrafficEvent.source_type, func.count(TrafficEvent.id))
-        .filter(TrafficEvent.created_at >= cutoff)
+        .filter(*q_filter)
         .group_by(TrafficEvent.source_name, TrafficEvent.source_type)
         .order_by(func.count(TrafficEvent.id).desc())
         .all()
@@ -392,7 +426,7 @@ def get_traffic_analytics(
 
     recent_rows = (
         db.query(TrafficEvent)
-        .filter(TrafficEvent.created_at >= cutoff)
+        .filter(*q_filter)
         .order_by(TrafficEvent.created_at.desc())
         .limit(limit)
         .all()
@@ -403,7 +437,11 @@ def get_traffic_analytics(
 
     return {
         "days": days,
+        "start_date": start_date,
+        "end_date": end_date,
         "total_visits": total_visits,
+        "today_visits": today_visits,
+        "total_visits_all_time": total_visits_all_time,
         "ai_visits": ai_visits,
         "search_visits": search_visits,
         "sources": [

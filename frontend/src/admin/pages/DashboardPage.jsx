@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -19,7 +19,39 @@ import { adminMockService } from '../api/adminMockService';
 
 const DONUT_COLORS = ['#7C3AED', '#A3E635', '#38BDF8', '#C084FC', '#8A91A8'];
 
-export default function DashboardPage({ articles = [], trafficData = null, automationStatus = null }) {
+const NextPublishCountdown = React.memo(function NextPublishCountdown({ automationStatus }) {
+  const [countdown, setCountdown] = useState(null);
+
+  useEffect(() => {
+    if (!automationStatus?.is_running) {
+      setCountdown(null);
+      return;
+    }
+    const computeRemaining = () => {
+      if (automationStatus?.next_run_at) {
+        const iso = String(automationStatus.next_run_at);
+        const targetMs = new Date(iso.endsWith('Z') || iso.includes('+') ? iso : `${iso}Z`).getTime();
+        if (!Number.isNaN(targetMs)) {
+          return Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
+        }
+      }
+      return Math.max(0, Number(automationStatus?.seconds_until_next_run ?? 300));
+    };
+    setCountdown(computeRemaining());
+    const id = setInterval(() => {
+      setCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : computeRemaining()));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [automationStatus?.is_running, automationStatus?.next_run_at, automationStatus?.seconds_until_next_run]);
+
+  if (!automationStatus?.is_running) return <>Paused</>;
+  if (countdown == null) return <>5m 00s</>;
+  const m = Math.floor(countdown / 60);
+  const s = countdown % 60;
+  return <>{`${m}m ${String(s).padStart(2, '0')}s`}</>;
+});
+
+export default React.memo(function DashboardPage({ articles = [], trafficData = null, automationStatus = null }) {
   const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
 
   const publishedToday = useMemo(() => {
@@ -34,7 +66,8 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
   const readyBuffer = articles.filter((a) => a.status === 'READY').length;
   const totalPublished = articles.filter((a) => a.status === 'PUBLISHED').length;
   const passRate = articles.length ? Math.round(((totalPublished + readyBuffer) / articles.length) * 100) : 88;
-  const visitorsToday = trafficData?.summary?.total_visits ?? trafficData?.total_visits ?? 0;
+  const visitorsToday = trafficData?.today_visits ?? trafficData?.summary?.total_visits ?? trafficData?.total_visits ?? 0;
+  const totalVisitors = trafficData?.total_visits_all_time ?? trafficData?.total_visits ?? visitorsToday;
   const avgReadSec = trafficData?.summary?.avg_duration_seconds ?? 154;
 
   const kpis = [
@@ -42,8 +75,9 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
     { label: 'Published today', value: `${publishedToday} / 200`, icon: CheckCircle2, tone: 'text-[#A3E635]' },
     { label: 'Ready buffer', value: readyBuffer, icon: Layers, tone: 'text-[#7C3AED]' },
     { label: 'Pass rate (24h)', value: `${passRate}%`, icon: Activity, tone: 'text-[#A3E635]' },
-    { label: 'Next publish', value: automationStatus?.is_running ? '5 min' : 'Paused', icon: Clock, tone: 'text-[#7C3AED]' },
+    { label: 'Next publish', value: <NextPublishCountdown automationStatus={automationStatus} />, icon: Clock, tone: 'text-[#7C3AED]' },
     { label: 'Visitors today', value: visitorsToday.toLocaleString(), icon: Eye, tone: 'text-[#7C3AED]' },
+    { label: 'Total visitors', value: totalVisitors.toLocaleString(), icon: Eye, tone: 'text-[#A3E635]' },
     { label: 'Live now', value: Math.max(1, Math.round(visitorsToday * 0.04)), icon: Activity, tone: 'text-[#A3E635]' },
     { label: 'Avg read time', value: `${Math.floor(avgReadSec / 60)}m ${avgReadSec % 60}s`, icon: Clock, tone: 'text-[#7C3AED]' },
     { label: 'API keys healthy', value: `${extra.apiKeys.length} / ${extra.apiKeys.length}`, icon: Key, tone: 'text-[#A3E635]' },
@@ -104,14 +138,14 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
           <h2 className="font-display text-sm font-bold mb-1">24h Publish Timeline</h2>
           <p className="text-xs text-[var(--wg-muted)] mb-4">Hourly articles vs target (9/hr)</p>
           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" debounce={150}>
               <BarChart data={extra.hourlyPublish}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(138,145,168,0.16)" />
                 <XAxis dataKey="hour" tick={{ fontSize: 10, fill: '#8A91A8' }} interval={3} />
                 <YAxis tick={{ fontSize: 11, fill: '#8A91A8' }} />
                 <Tooltip />
                 <ReferenceLine y={9} stroke="#A3E635" strokeDasharray="4 4" label={{ value: 'Target', fill: '#A3E635', fontSize: 10 }} />
-                <Bar dataKey="published" fill="#7C3AED" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="published" fill="#7C3AED" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -121,13 +155,13 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
           <h2 className="font-display text-sm font-bold mb-1">Traffic Trend (14 Days)</h2>
           <p className="text-xs text-[var(--wg-muted)] mb-4">Reader sessions & organic arrivals</p>
           <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" debounce={150}>
               <LineChart data={trafficSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(138,145,168,0.16)" />
                 <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#8A91A8' }} />
                 <YAxis tick={{ fontSize: 11, fill: '#8A91A8' }} />
                 <Tooltip />
-                <Line type="monotone" dataKey="visits" stroke="#7C3AED" strokeWidth={2.5} dot={{ r: 3, fill: '#A3E635' }} />
+                <Line isAnimationActive={false} type="monotone" dataKey="visits" stroke="#7C3AED" strokeWidth={2.5} dot={{ r: 3, fill: '#A3E635' }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -138,9 +172,9 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
           <h2 className="font-display text-sm font-bold mb-3">Traffic Sources</h2>
           <div className="h-52">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" debounce={150}>
               <PieChart>
-                <Pie data={sourcesDonut} dataKey="value" nameKey="name" innerRadius={48} outerRadius={78} paddingAngle={2}>
+                <Pie isAnimationActive={false} data={sourcesDonut} dataKey="value" nameKey="name" innerRadius={48} outerRadius={78} paddingAngle={2}>
                   {sourcesDonut.map((_, idx) => (
                     <Cell key={idx} fill={DONUT_COLORS[idx % DONUT_COLORS.length]} />
                   ))}
@@ -266,4 +300,4 @@ export default function DashboardPage({ articles = [], trafficData = null, autom
       </div>
     </div>
   );
-}
+});

@@ -1,19 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Clock, Lock } from 'lucide-react';
 import { CATEGORY_CONFIG } from '../utils/sportsIcons';
 import PlaybookModal from './PlaybookModal';
 import BrandLoader from './BrandLoader';
 import AdminShell from '../admin/AdminShell';
 import DashboardPage from '../admin/pages/DashboardPage';
-import ArticlesPage from '../admin/pages/ArticlesPage';
-import GeneratePage from '../admin/pages/GeneratePage';
-import CategoriesPage from '../admin/pages/CategoriesPage';
-import MediaPage from '../admin/pages/MediaPage';
-import PipelinePage from '../admin/pages/PipelinePage';
-import AnalyticsPage from '../admin/pages/AnalyticsPage';
-import SourceRequestsPage from '../admin/pages/SourceRequestsPage';
-import SettingsPage from '../admin/pages/SettingsPage';
-import UsersPage from '../admin/pages/UsersPage';
+const ArticlesPage = lazy(() => import('../admin/pages/ArticlesPage'));
+const GeneratePage = lazy(() => import('../admin/pages/GeneratePage'));
+const CategoriesPage = lazy(() => import('../admin/pages/CategoriesPage'));
+const MediaPage = lazy(() => import('../admin/pages/MediaPage'));
+const PipelinePage = lazy(() => import('../admin/pages/PipelinePage'));
+const AnalyticsPage = lazy(() => import('../admin/pages/AnalyticsPage'));
 import { adminMockService } from '../admin/api/adminMockService';
 import { apiUrl } from '../config';
 import {
@@ -82,9 +79,9 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     return () => clearInterval(t);
   }, [lockSeconds > 0]);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async ({ silent = false } = {}) => {
     if (!token) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
 
@@ -143,6 +140,16 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadAll({ silent: true });
+      }
+    }, 25000);
+    return () => clearInterval(id);
+  }, [token, loadAll]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -272,99 +279,118 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
       >
         {loading && articles.length === 0 ? (
           <BrandLoader label="Loading World Game Admin…" className="py-24" />
-        ) : activeTab === 'dashboard' ? (
-          <DashboardPage articles={articles} trafficData={trafficData} automationStatus={automationStatus} />
-        ) : activeTab === 'articles' ? (
-          <ArticlesPage
-            articles={articles}
-            categories={categories}
-            comments={comments}
-            onPreviewArticle={(a) => setPreviewArticle(a)}
-            onPublishArticle={async (id) => {
-              await fetch(apiUrl('/api/v1/publish/batch'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                body: JSON.stringify({ article_ids: [id] }),
-              });
-              loadAll();
-              onRefreshStats?.();
-            }}
-            onDeleteArticle={async (id) => {
-              await fetch(apiUrl(`/api/v1/articles/${id}`), {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${token}` },
-              });
-              loadAll();
-            }}
-            onToggleCommentVisibility={async (id, curHidden) => {
-              await setCommentVisibility(token, id, curHidden);
-              loadAll();
-            }}
-            onDeleteComment={async (id) => {
-              await deleteAdminComment(token, id);
-              loadAll();
-            }}
-            onRefresh={loadAll}
-          />
-        ) : activeTab === 'generate' ? (
-          <GeneratePage
-            categories={categories}
-            onTriggerGenerate={async ({ brief, category }) => {
-              await fetch(apiUrl('/api/v1/workflow/run'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                body: JSON.stringify({ name: brief, category, article_type: 'PLAYBOOK' }),
-              });
-              loadAll();
-            }}
-          />
-        ) : activeTab === 'categories' ? (
-          <CategoriesPage initialCategories={categories} />
-        ) : activeTab === 'media' ? (
-          <MediaPage articles={articles} />
-        ) : activeTab === 'pipeline' ? (
-          <PipelinePage
-            automationStatus={automationStatus}
-            toggling={toggling}
-            onToggleAutopilot={async () => {
-              setToggling(true);
-              try {
-                const isRunning = Boolean(automationStatus?.is_running);
-                const ep = isRunning ? '/api/v1/automation/stop' : '/api/v1/automation/start';
-                await fetch(apiUrl(ep), {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                  ...(isRunning ? {} : { body: JSON.stringify({ interval_seconds: 300 }) }),
-                });
-                loadAll();
-              } finally {
-                setToggling(false);
-              }
-            }}
-            onTriggerSingle={async () => {
-              await fetch(apiUrl('/api/v1/workflow/run'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                body: JSON.stringify({ article_type: 'PLAYBOOK' }),
-              }).catch(() => {});
-              setTimeout(loadAll, 2500);
-            }}
-          />
-        ) : activeTab === 'analytics' ? (
-          <AnalyticsPage
-            trafficData={trafficData}
-            articles={articles}
-            onDaysChange={async (nextDays) => {
-              const t = await getTrafficAnalytics(token, nextDays, 200).catch(() => null);
-              if (t) setTrafficData(t);
-            }}
-          />
-        ) : activeTab === 'source_requests' ? (
-          <SourceRequestsPage />
-        ) : activeTab === 'settings' ? (
-          <SettingsPage />
         ) : (
-          <UsersPage />
+          <Suspense fallback={<BrandLoader label="Loading section…" className="py-16" />}>
+            {activeTab === 'dashboard' ? (
+              <DashboardPage articles={articles} trafficData={trafficData} automationStatus={automationStatus} />
+            ) : activeTab === 'articles' ? (
+              <ArticlesPage
+                articles={articles}
+                categories={categories}
+                comments={comments}
+                onPreviewArticle={(a) => setPreviewArticle(a)}
+                onPublishArticle={async (id) => {
+                  await fetch(apiUrl('/api/v1/publish/batch'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ article_ids: [id] }),
+                  });
+                  loadAll({ silent: true });
+                  onRefreshStats?.();
+                }}
+                onBatchPublish={async (ids) => {
+                  if (!Array.isArray(ids) || ids.length === 0) return;
+                  await fetch(apiUrl('/api/v1/publish/batch'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ article_ids: ids }),
+                  });
+                  loadAll({ silent: true });
+                  onRefreshStats?.();
+                }}
+                onDeleteArticle={async (id) => {
+                  await fetch(apiUrl(`/api/v1/articles/${id}`), {
+                    method: 'DELETE',
+                    headers: { Authorization: `Bearer ${token}` },
+                  });
+                  loadAll({ silent: true });
+                }}
+                onToggleCommentVisibility={async (id, curHidden) => {
+                  await setCommentVisibility(token, id, curHidden);
+                  loadAll({ silent: true });
+                }}
+                onDeleteComment={async (id) => {
+                  await deleteAdminComment(token, id);
+                  loadAll({ silent: true });
+                }}
+                onRefresh={() => loadAll({ silent: true })}
+              />
+            ) : activeTab === 'generate' ? (
+              <GeneratePage
+                categories={categories}
+                onTriggerGenerate={async ({ brief, category }) => {
+                  await fetch(apiUrl('/api/v1/workflow/run'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ name: brief, category, article_type: 'PLAYBOOK' }),
+                  });
+                  loadAll({ silent: true });
+                }}
+              />
+            ) : activeTab === 'categories' ? (
+              <CategoriesPage initialCategories={categories} />
+            ) : activeTab === 'media' ? (
+              <MediaPage articles={articles} />
+            ) : activeTab === 'pipeline' ? (
+              <PipelinePage
+                automationStatus={automationStatus}
+                toggling={toggling}
+                onToggleAutopilot={async () => {
+                  setToggling(true);
+                  try {
+                    const isRunning = Boolean(automationStatus?.is_running);
+                    const ep = isRunning ? '/api/v1/automation/stop' : '/api/v1/automation/start';
+                    const res = await fetch(apiUrl(ep), {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                      ...(isRunning ? {} : { body: JSON.stringify({ interval_seconds: 300 }) }),
+                    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+                    if (res && typeof res.is_running === 'boolean') {
+                      setAutomationStatus(res);
+                    } else if (res?.automation && typeof res.automation.is_running === 'boolean') {
+                      setAutomationStatus(res.automation);
+                    } else {
+                      setAutomationStatus((prev) => ({ ...(prev || {}), is_running: !isRunning }));
+                    }
+                    loadAll({ silent: true });
+                  } finally {
+                    setToggling(false);
+                  }
+                }}
+                onTriggerSingle={async () => {
+                  await fetch(apiUrl('/api/v1/workflow/run'), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ article_type: 'PLAYBOOK' }),
+                  }).catch(() => {});
+                  setTimeout(() => loadAll({ silent: true }), 2500);
+                }}
+              />
+            ) : (
+              <AnalyticsPage
+                trafficData={trafficData}
+                articles={articles}
+                onDaysChange={async (nextDays) => {
+                  const t = await getTrafficAnalytics(token, nextDays, 200).catch(() => null);
+                  if (t) setTrafficData(t);
+                }}
+                onDateRangeChange={async (start, end) => {
+                  const t = await getTrafficAnalytics(token, 3650, 200, start, end).catch(() => null);
+                  if (t) setTrafficData(t);
+                }}
+              />
+            )}
+          </Suspense>
         )}
       </AdminShell>
 

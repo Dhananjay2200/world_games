@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Globe2, Layers, Moon, Search, Sun, X } from 'lucide-react';
+import { Globe2, Layers, Moon, Search, Sun, User, X } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
 
 const TYPE_TABS = [
@@ -172,9 +172,9 @@ export default function Navbar({
               </div>
             )}
 
-            {/* Search */}
+            {/* Search (Desktop inline, Mobile opens under header) */}
             {searchOpen ? (
-              <form onSubmit={handleSubmit} className="flex items-center gap-1.5">
+              <form onSubmit={handleSubmit} className="hidden md:flex items-center gap-1.5">
                 <label htmlFor="wg-search" className="sr-only">
                   Search games, playbooks, or news
                 </label>
@@ -199,16 +199,15 @@ export default function Navbar({
                   <X className="w-4 h-4" />
                 </button>
               </form>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                aria-label="Open search"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] hover:text-[var(--wg-text)] transition-colors cursor-pointer"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-            )}
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setSearchOpen((prev) => !prev)}
+              aria-label={searchOpen ? 'Close search' : 'Open search'}
+              className={`${searchOpen ? 'md:hidden' : ''} min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] hover:text-[var(--wg-text)] transition-colors cursor-pointer`}
+            >
+              {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+            </button>
 
             {/* Light / Dark Toggle */}
             {onToggleTheme && (
@@ -227,23 +226,61 @@ export default function Navbar({
               <button
                 type="button"
                 onClick={onLogoutReader}
+                aria-label="Sign out"
                 title={`Signed in as ${reader.email || reader.name} (click to sign out)`}
-                className="min-h-[40px] px-3.5 rounded-[12px] border border-[#7C3AED]/60 bg-[#7C3AED]/20 text-xs font-semibold text-[var(--wg-text)] hover:bg-[#7C3AED]/30 transition-colors truncate max-w-[140px] cursor-pointer"
+                className="min-w-[44px] min-h-[44px] px-2.5 rounded-[12px] border border-[#7C3AED]/60 bg-[#7C3AED]/20 text-xs font-bold text-[var(--wg-text)] hover:bg-[#7C3AED]/30 transition-colors cursor-pointer flex items-center justify-center"
               >
-                {reader.name || (reader.email || '').split('@')[0]}
+                {(reader.name || reader.email || 'U').slice(0, 2).toUpperCase()}
               </button>
             ) : (
               onOpenLogin && (
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  className="min-h-[44px] px-4 rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-xs font-semibold text-white transition-all whitespace-nowrap cursor-pointer"
+                  aria-label="Sign in"
+                  title="Sign in"
+                  className="min-w-[44px] min-h-[44px] rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-white transition-all flex items-center justify-center cursor-pointer"
                 >
-                  Sign in
+                  <User className="w-4 h-4" />
                 </button>
               )
             )}
           </div>
+
+          {/* Mobile Search Bar directly under header */}
+          {searchOpen && (
+            <form onSubmit={handleSubmit} className="w-full flex md:hidden items-center gap-2 pb-1">
+              <label htmlFor="wg-search-mobile" className="sr-only">
+                Search games, playbooks, or news
+              </label>
+              <input
+                id="wg-search-mobile"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onBlur={() => {
+                  if (!searchQuery.trim()) setSearchOpen(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setSearchOpen(false);
+                }}
+                placeholder="Search games, playbooks, or news..."
+                autoFocus
+                className="flex-1 min-w-0 min-h-[42px] px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none focus:border-[#7C3AED]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen(false);
+                  setSearchQuery('');
+                }}
+                aria-label="Close mobile search"
+                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </form>
+          )}
 
           {/* Mobile / Tablet Compact Dropdowns Row */}
           <div className="w-full flex lg:hidden items-center gap-2 pb-1">

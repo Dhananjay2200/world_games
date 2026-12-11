@@ -5,12 +5,14 @@ tracking daily quotas, 24-hour reset windows, and interval triggers.
 """
 
 import asyncio
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 from typing import Optional
 from app.database.session import SessionLocal
 from app.database.models import AutomationState
 from app.services.cache_service import cache_service
 from app.utils.logging import logger
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 _scheduler_task: Optional[asyncio.Task] = None
 _stop_event = asyncio.Event()
@@ -162,9 +164,9 @@ class SchedulerService:
             db = SessionLocal()
             try:
                 state = db.query(AutomationState).first()
-                today_str = date.today().isoformat()
+                today_str = datetime.now(IST).date().isoformat()
 
-                # Check 24-hr daily reset
+                # Check 24-hr daily reset at 12:00 AM IST
                 if state and state.last_reset_date != today_str:
                     state.daily_count = 0
                     state.last_reset_date = today_str

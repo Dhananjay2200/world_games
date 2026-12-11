@@ -77,8 +77,8 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
 
   return (
     <footer className="mt-14 pb-24 md:pb-10 px-3 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto bg-[var(--wg-surface)] border border-[var(--wg-border)] rounded-[28px] p-6 sm:p-8 lg:p-10 text-[var(--wg-text)] shadow-[var(--wg-shadow)]">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.05fr_1.35fr_0.75fr_1fr] gap-8 items-start">
+      <div className="max-w-7xl mx-auto overflow-hidden bg-[var(--wg-surface)] border border-[var(--wg-border)] rounded-[28px] p-6 sm:p-8 lg:p-10 text-[var(--wg-text)] shadow-[var(--wg-shadow)]">
+        <div className="grid grid-cols-1 min-w-0 md:grid-cols-2 lg:grid-cols-[1.05fr_1.35fr_0.75fr_1fr] gap-8 items-start">
           {/* 1. Brand Column */}
           <div className="space-y-4">
             <button
@@ -100,7 +100,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               Game news, releases, updates, playbooks, esports, Indian gaming, and global guides.
             </p>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center justify-center md:justify-start gap-2.5">
               {SOCIAL_LINKS.map((s) => (
                 <a
                   key={s.name}
@@ -179,14 +179,6 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                 SEND US A MAIL
               </div>
               <form onSubmit={handleSubscribe} className="space-y-2.5">
-                <input
-                  type="text"
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Your message (optional)"
-                  aria-label="Your message"
-                  className="w-full h-9 px-3.5 rounded-[12px] bg-[var(--wg-surface)] border border-[var(--wg-border)] text-xs text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
-                />
                 <div className="flex items-center gap-2">
                   <label htmlFor="wg-footer-email" className="sr-only">Your email</label>
                   <input
@@ -211,6 +203,14 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                     )}
                   </button>
                 </div>
+                <input
+                  type="text"
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Your message (optional)"
+                  aria-label="Your message"
+                  className="w-full h-9 px-3.5 rounded-[12px] bg-[var(--wg-surface)] border border-[var(--wg-border)] text-xs text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
+                />
               </form>
               {statusMsg && (
                 <p className={`text-xs font-medium ${statusError ? 'text-rose-400' : 'text-[#A3E635]'}`}>{statusMsg}</p>
@@ -220,9 +220,9 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
         </div>
 
         {/* Bottom Divider Bar */}
-        <div className="mt-8 pt-5 border-t border-[var(--wg-border)] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[var(--wg-muted)]">
+        <div className="mt-8 pt-5 border-t border-[var(--wg-border)] flex flex-col sm:flex-row items-center justify-center sm:justify-between gap-3 text-xs text-[var(--wg-muted)] text-center sm:text-left">
           <div>
-            &copy; {currentYear}{' '}
+            &copy; {currentYear} World Game. All rights reserved. | Developed by{' '}
             <a
               href="https://kalpitevolution.com/"
               target="_blank"
@@ -231,17 +231,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
             >
               Kalpit Evolution
             </a>
-            . All rights reserved.
           </div>
-
-          <button
-            type="button"
-            onClick={() => setInfoModal('privacy')}
-            className="inline-flex items-center gap-1.5 font-semibold text-[var(--wg-text)] hover:text-[#7C3AED] cursor-pointer"
-          >
-            <ShieldCheck className="w-4 h-4 text-[#7C3AED]" />
-            <span>Privacy Policy</span>
-          </button>
         </div>
       </div>
 
