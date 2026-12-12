@@ -16,6 +16,7 @@ import {
 } from 'recharts';
 import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, Eye, FileText, Key, Layers } from 'lucide-react';
 import { adminMockService } from '../api/adminMockService';
+import { apiUrl } from '../../config';
 
 const DONUT_COLORS = ['#7C3AED', '#A3E635', '#38BDF8', '#C084FC', '#8A91A8'];
 
@@ -60,6 +61,26 @@ const NextPublishCountdown = React.memo(function NextPublishCountdown({ automati
 
 export default React.memo(function DashboardPage({ articles = [], totalArticlesCount = 0, trafficData = null, automationStatus = null }) {
   const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
+  const [envProviders, setEnvProviders] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    let tok = '';
+    try { tok = localStorage.getItem('worldgames_admin_token') || ''; } catch {}
+    fetch(apiUrl('/api/v1/admin-ops/settings'), {
+      headers: tok ? { Authorization: `Bearer ${tok}` } : {},
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && Array.isArray(d?.integrations_status)) {
+          setEnvProviders(d.integrations_status);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const healthyCount = envProviders.filter((p) => p.configured).length;
 
   const publishedToday = useMemo(() => {
     const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -89,7 +110,7 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
     { label: 'Total visitors', value: totalVisitors.toLocaleString(), icon: Eye, tone: 'text-[#A3E635]' },
     { label: 'Live now', value: Math.max(1, Math.round(visitorsToday * 0.04)), icon: Activity, tone: 'text-[#A3E635]' },
     { label: 'Avg read time', value: `${Math.floor(avgReadSec / 60)}m ${avgReadSec % 60}s`, icon: Clock, tone: 'text-[#7C3AED]' },
-    { label: 'API keys healthy', value: `${extra.apiKeys.length} / ${extra.apiKeys.length}`, icon: Key, tone: 'text-[#A3E635]' },
+    { label: 'API keys healthy', value: envProviders.length ? `${healthyCount} / ${envProviders.length}` : '—', icon: Key, tone: 'text-[#A3E635]' },
   ];
 
   const trafficSeries = useMemo(
@@ -282,22 +303,16 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
               <thead>
                 <tr className="border-b border-[var(--wg-border)] text-left text-[var(--wg-muted)]">
                   <th className="py-2 pr-3">Provider</th>
-                  <th className="py-2 px-2">Key</th>
-                  <th className="py-2 px-2">RPM</th>
-                  <th className="py-2 px-2">TPD Left</th>
                   <th className="py-2 pl-2 text-right">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--wg-border)]">
-                {extra.apiKeys.map((k) => (
-                  <tr key={k.id}>
-                    <td className="py-2.5 pr-3 font-semibold">{k.provider}</td>
-                    <td className="py-2.5 px-2 font-mono">{k.masked}</td>
-                    <td className="py-2.5 px-2">{k.rpm}</td>
-                    <td className="py-2.5 px-2">{k.tpdLeft}</td>
+                {(envProviders.length ? envProviders : [{ name: 'Loading .env integrations...', configured: false }]).map((k) => (
+                  <tr key={k.name}>
+                    <td className="py-2.5 pr-3 font-semibold">{k.name}</td>
                     <td className="py-2.5 pl-2 text-right">
-                      <span className="rounded-full bg-[#A3E635]/20 px-2 py-0.5 text-[11px] font-semibold text-[#A3E635]">
-                        {k.status}
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${k.configured ? 'bg-[#A3E635]/20 text-[#A3E635]' : 'bg-amber-500/15 text-amber-400'}`}>
+                        {k.configured ? 'healthy' : 'not set'}
                       </span>
                     </td>
                   </tr>
