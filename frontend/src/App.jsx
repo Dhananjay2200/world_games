@@ -348,9 +348,11 @@ export default function App() {
   const featuredArticle = articles[0] || null;
   const homeGridArticles = articles.slice(0, 12);
   const playbookCount =
+    stats?.total_playbooks ??
     stats?.published_playbooks ??
     articles.filter((a) => a.article_type !== 'NEWS').length;
   const newsCount =
+    stats?.total_news ??
     stats?.published_news ??
     articles.filter((a) => a.article_type === 'NEWS').length;
 
@@ -455,7 +457,7 @@ export default function App() {
         <main className="flex-1">
           <Hero
             featuredArticle={featuredArticle}
-            totalCount={stats?.published_count ?? totalCount}
+            totalCount={stats?.total_articles ?? stats?.published_count ?? totalCount}
             playbookCount={playbookCount}
             newsCount={newsCount}
             categoriesCount={categories.length || 12}
