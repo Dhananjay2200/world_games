@@ -216,15 +216,23 @@ class SchedulerService:
             db = SessionLocal()
             try:
                 state = db.query(AutomationState).first()
-                today_str = datetime.now(IST).date().isoformat()
+                from app.database.models import GameArticle
+                now_ist = datetime.now(IST)
+                today_str = now_ist.date().isoformat()
+                today_start_utc = datetime(now_ist.year, now_ist.month, now_ist.day, tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
+                published_today = (
+                    db.query(GameArticle)
+                    .filter(GameArticle.status == "PUBLISHED", GameArticle.published_at >= today_start_utc)
+                    .count()
+                )
 
-                # Check 24-hr daily reset at 12:00 AM IST
-                if state and state.last_reset_date != today_str:
-                    state.daily_count = 0
+                # Sync daily_count with actual PUBLISHED articles today (IST)
+                if state and (state.last_reset_date != today_str or int(state.daily_count or 0) != published_today):
+                    state.daily_count = published_today
                     state.last_reset_date = today_str
                     db.commit()
 
-                daily_count = state.daily_count if state else 0
+                daily_count = published_today
                 daily_limit = state.daily_limit if state else 200
 
                 if daily_count >= daily_limit:

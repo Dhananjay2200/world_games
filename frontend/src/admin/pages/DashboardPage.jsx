@@ -84,12 +84,13 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
 
   const publishedToday = useMemo(() => {
     const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
-    return articles.filter((a) => {
+    const clientCount = articles.filter((a) => {
       if (a.status !== 'PUBLISHED' || !a.published_at) return false;
       const d = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(a.published_at));
       return d === todayStr;
     }).length;
-  }, [articles]);
+    return Math.max(clientCount, Number(automationStatus?.articles_generated_today ?? 0));
+  }, [articles, automationStatus?.articles_generated_today]);
 
   const readyBuffer = articles.filter((a) => a.status === 'READY').length;
   const totalPublished = articles.filter((a) => a.status === 'PUBLISHED').length;

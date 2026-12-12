@@ -58,7 +58,12 @@ def get_automation_status():
             .filter(GameArticle.status == "PUBLISHED", GameArticle.published_at >= today_start_utc)
             .count()
         )
-        today_count = max(published_today, int(state.daily_count or 0) if state and state.last_reset_date == now_ist.strftime("%Y-%m-%d") else 0)
+        today_ist_str = now_ist.strftime("%Y-%m-%d")
+        today_count = published_today
+        if state and (state.last_reset_date != today_ist_str or int(state.daily_count or 0) != published_today):
+            state.daily_count = published_today
+            state.last_reset_date = today_ist_str
+            db.commit()
         quota_reached = daily_limit > 0 and today_count >= daily_limit
 
         next_run_at = None
