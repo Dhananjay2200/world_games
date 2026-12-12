@@ -16,6 +16,8 @@ export default function SettingsPage({ token = '' }) {
   const [tab, setTab] = useState('general');
   const [settings, setSettings] = useState(null);
   const [integrationsStatus, setIntegrationsStatus] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [testEmail, setTestEmail] = useState('');
   const [toast, setToast] = useState('');
   const [saving, setSaving] = useState(false);
@@ -23,11 +25,25 @@ export default function SettingsPage({ token = '' }) {
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
   const loadSettings = useCallback(async () => {
-    const res = await fetch(apiUrl('/api/v1/admin-ops/settings'), { headers });
-    if (res.ok) {
-      const data = await res.json();
-      setSettings(data.settings);
-      setIntegrationsStatus(data.integrations_status || []);
+    setLoading(true);
+    setLoadError('');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const res = await fetch(apiUrl('/api/v1/admin-ops/settings'), { headers, signal: ctrl.signal });
+      if (res.ok) {
+        const data = await res.json();
+        setSettings(data.settings);
+        setIntegrationsStatus(data.integrations_status || []);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setLoadError(errData.detail || `Failed to load settings (HTTP ${res.status}). Make sure backend is updated & restarted.`);
+      }
+    } catch (err) {
+      setLoadError(err?.name === 'AbortError' ? 'Settings request timed out. Please retry.' : (err?.message || 'Network error loading settings.'));
+    } finally {
+      clearTimeout(timer);
+      setLoading(false);
     }
   }, [token]);
 
@@ -74,7 +90,17 @@ export default function SettingsPage({ token = '' }) {
     setToast(data.message || 'SMTP check complete.');
   };
 
-  if (!settings) return <p className="text-xs text-[var(--wg-muted)] p-4">Loading settings...</p>;
+  if (loading && !settings) return <p className="text-xs text-[var(--wg-muted)] p-4">Loading settings...</p>;
+  if (!settings) {
+    return (
+      <div className="rounded-[12px] border border-rose-500/30 bg-rose-500/10 p-5 space-y-3 text-xs">
+        <p className="font-semibold text-rose-300">{loadError || 'Unable to load settings.'}</p>
+        <button type="button" onClick={loadSettings} className="px-4 h-9 rounded-[10px] bg-[#7C3AED] text-white font-bold cursor-pointer">
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
