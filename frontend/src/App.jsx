@@ -24,6 +24,7 @@ import PrivacyPolicyPage from './components/PrivacyPolicyPage';
 import TrustPage from './components/TrustPage';
 import RequestSourcePage from './components/RequestSourcePage';
 import CookieConsentBanner from './components/CookieConsentBanner';
+import AdBanner from './components/AdBanner';
 const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
@@ -428,6 +429,8 @@ export default function App() {
         onToggleTheme={toggleTheme}
       />
 
+      <AdBanner slot="header" />
+
       {route.view === 'privacy' ? (
         <PrivacyPolicyPage onBack={() => navigate('/')} />
       ) : route.view === 'request-source' ? (
@@ -447,6 +450,7 @@ export default function App() {
                 onBack={() => navigate('/')}
                 onSelectArticle={openStory}
               />
+              <AdBanner slot="inArticle" className="mt-6" />
             </Suspense>
           )}
         </main>
@@ -530,6 +534,8 @@ export default function App() {
           <ArrowUp className="w-5 h-5" />
         </button>
       )}
+
+      <AdBanner slot="footer" />
 
       <NewsletterFooter
         categories={categories}

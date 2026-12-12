@@ -94,6 +94,25 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
     setToast(data.message || 'SMTP check complete.');
   };
 
+  const handleAdImageUpload = async (slotKey, file) => {
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const res = await fetch(apiUrl('/api/v1/admin-ops/settings/ad-image'), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) throw new Error(data.detail || 'Upload failed.');
+      update('ads', `${slotKey}ImageUrl`, data.url);
+      setToast('Ad photo uploaded. Click Save Changes to publish it.');
+    } catch (err) {
+      setToast(err?.message || 'Could not upload ad photo.');
+    }
+  };
+
   if (loading && !settings) return <p className="text-xs text-[var(--wg-muted)] p-4">Loading settings...</p>;
   if (!settings) {
     return (
@@ -231,11 +250,43 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
         {tab === 'ads' && (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Toggle label="Header Ad Slot" checked={settings.ads.headerSlot} onChange={(v) => update('ads', 'headerSlot', v)} />
-              <Toggle label="In-Article Ad Slot" checked={settings.ads.inArticleSlot} onChange={(v) => update('ads', 'inArticleSlot', v)} />
-              <Toggle label="Sidebar Ad Slot" checked={settings.ads.sidebarSlot} onChange={(v) => update('ads', 'sidebarSlot', v)} />
-              <Toggle label="Footer Ad Slot" checked={settings.ads.footerSlot} onChange={(v) => update('ads', 'footerSlot', v)} />
+            <div className="space-y-4">
+              {[
+                { key: 'header', label: 'Header Ad Slot' },
+                { key: 'inArticle', label: 'In-Article Ad Slot' },
+                { key: 'sidebar', label: 'Sidebar Ad Slot' },
+                { key: 'footer', label: 'Footer Ad Slot' },
+              ].map((slot) => {
+                const imgUrl = settings.ads[`${slot.key}ImageUrl`] || '';
+                const targetUrl = settings.ads[`${slot.key}TargetUrl`] || '';
+                return (
+                  <div key={slot.key} className="rounded-[12px] border border-[var(--wg-border)] p-4 space-y-3 bg-[var(--wg-input-bg)]/40">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Toggle label={slot.label} checked={settings.ads[`${slot.key}Slot`]} onChange={(v) => update('ads', `${slot.key}Slot`, v)} />
+                      <label className="px-3 py-1.5 rounded-[10px] bg-[#7C3AED] text-white text-[11px] font-bold cursor-pointer">
+                        Upload Photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAdImageUpload(slot.key, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Field label="Ad Photo URL" value={imgUrl} onChange={(v) => update('ads', `${slot.key}ImageUrl`, v)} />
+                      <Field label="Click Link URL (optional)" value={targetUrl} onChange={(v) => update('ads', `${slot.key}TargetUrl`, v)} />
+                    </div>
+                    {imgUrl && (
+                      <img src={imgUrl.startsWith('/') ? apiUrl(imgUrl) : imgUrl} alt={`${slot.label} preview`} className="max-h-24 rounded-[8px] border border-[var(--wg-border)] object-contain" />
+                    )}
+                  </div>
+                );
+              })}
             </div>
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--wg-muted)] mb-1.5">ads.txt Content</label>

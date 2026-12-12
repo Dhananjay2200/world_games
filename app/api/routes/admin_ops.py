@@ -16,10 +16,12 @@ import secrets
 import smtplib
 import struct
 import time
+import uuid
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 
@@ -150,9 +152,17 @@ def _default_settings() -> Dict[str, Any]:
         },
         "ads": {
             "headerSlot": False,
+            "headerImageUrl": "",
+            "headerTargetUrl": "",
             "inArticleSlot": False,
+            "inArticleImageUrl": "",
+            "inArticleTargetUrl": "",
             "sidebarSlot": False,
+            "sidebarImageUrl": "",
+            "sidebarTargetUrl": "",
             "footerSlot": False,
+            "footerImageUrl": "",
+            "footerTargetUrl": "",
             "adsTxt": "# Add your authorized digital sellers (ads.txt) entries here\n",
         },
     }
@@ -449,7 +459,10 @@ def get_public_site_config():
             saved = json.loads(row[0])
             if isinstance(saved.get("general"), dict):
                 defaults["general"].update(saved["general"])
+            if isinstance(saved.get("ads"), dict):
+                defaults["ads"].update(saved["ads"])
         gen = defaults["general"]
+        ads = defaults["ads"]
         return {
             "social": {
                 "youtube": (gen.get("socialYoutube") or "").strip(),
@@ -463,9 +476,54 @@ def get_public_site_config():
                 "facebook": (gen.get("shareFacebook") or "").strip(),
                 "instagram": (gen.get("shareInstagram") or "").strip(),
             },
+            "ads": {
+                "headerSlot": bool(ads.get("headerSlot")),
+                "headerImageUrl": (ads.get("headerImageUrl") or "").strip(),
+                "headerTargetUrl": (ads.get("headerTargetUrl") or "").strip(),
+                "inArticleSlot": bool(ads.get("inArticleSlot")),
+                "inArticleImageUrl": (ads.get("inArticleImageUrl") or "").strip(),
+                "inArticleTargetUrl": (ads.get("inArticleTargetUrl") or "").strip(),
+                "sidebarSlot": bool(ads.get("sidebarSlot")),
+                "sidebarImageUrl": (ads.get("sidebarImageUrl") or "").strip(),
+                "sidebarTargetUrl": (ads.get("sidebarTargetUrl") or "").strip(),
+                "footerSlot": bool(ads.get("footerSlot")),
+                "footerImageUrl": (ads.get("footerImageUrl") or "").strip(),
+                "footerTargetUrl": (ads.get("footerTargetUrl") or "").strip(),
+            },
         }
     finally:
         db.close()
+
+
+_AD_IMAGES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "static", "ad_images"))
+
+
+@router.post("/settings/ad-image")
+async def upload_ad_image(file: UploadFile = File(...), _admin: str = Depends(require_admin)):
+    content_type = (file.content_type or "").lower()
+    ext_map = {"image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
+    ext = ext_map.get(content_type)
+    if not ext:
+        raise HTTPException(status_code=400, detail="Only PNG, JPG, WEBP, or GIF images are allowed.")
+    data = await file.read()
+    if not data or len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image must be non-empty and under 5 MB.")
+    os.makedirs(_AD_IMAGES_DIR, exist_ok=True)
+    fname = f"ad_{uuid.uuid4().hex[:12]}{ext}"
+    with open(os.path.join(_AD_IMAGES_DIR, fname), "wb") as f:
+        f.write(data)
+    return {"url": f"/api/v1/admin-ops/public/ad-image/{fname}"}
+
+
+@router.get("/public/ad-image/{filename}")
+def get_ad_image(filename: str):
+    safe_name = os.path.basename(filename or "")
+    if not safe_name or safe_name != filename:
+        raise HTTPException(status_code=400, detail="Invalid filename.")
+    target = os.path.abspath(os.path.join(_AD_IMAGES_DIR, safe_name))
+    if not target.startswith(_AD_IMAGES_DIR + os.sep) or not os.path.isfile(target):
+        raise HTTPException(status_code=404, detail="Ad image not found.")
+    return FileResponse(target)
 
 
 @router.get("/settings")
