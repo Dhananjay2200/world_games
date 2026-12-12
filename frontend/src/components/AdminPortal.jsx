@@ -400,7 +400,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
             ) : activeTab === 'sources' ? (
               <SourceRequestsPage token={token} articles={articles} />
             ) : activeTab === 'settings' ? (
-              <SettingsPage token={token} />
+              <SettingsPage token={token} onAuthExpired={handleLogout} />
             ) : (
               <UsersPage token={token} />
             )}

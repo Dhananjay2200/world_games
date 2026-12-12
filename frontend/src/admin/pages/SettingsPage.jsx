@@ -12,7 +12,7 @@ const TABS = [
   { id: 'ads', label: 'Ads', icon: Megaphone },
 ];
 
-export default function SettingsPage({ token = '' }) {
+export default function SettingsPage({ token = '', onAuthExpired }) {
   const [tab, setTab] = useState('general');
   const [settings, setSettings] = useState(null);
   const [integrationsStatus, setIntegrationsStatus] = useState([]);
@@ -36,6 +36,10 @@ export default function SettingsPage({ token = '' }) {
         setSettings(data.settings);
         setIntegrationsStatus(data.integrations_status || []);
       } else {
+        if (res.status === 401 && onAuthExpired) {
+          onAuthExpired();
+          return;
+        }
         const errData = await res.json().catch(() => ({}));
         setLoadError(errData.detail || `Failed to load settings (HTTP ${res.status}). Make sure backend is updated & restarted.`);
       }
