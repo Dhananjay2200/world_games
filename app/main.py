@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database.session import SessionLocal, get_db, init_models
 from app.database.models import GameArticle
-from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news, engagement, analytics
+from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news, engagement, analytics, admin_ops
 from app.api.routes.analytics import (
     classify_traffic_source,
     detect_device_name,
@@ -75,6 +75,7 @@ app.include_router(auth.router, prefix=API_V1_PREFIX)
 app.include_router(news.router, prefix=API_V1_PREFIX)
 app.include_router(engagement.router, prefix=API_V1_PREFIX)
 app.include_router(analytics.router, prefix=API_V1_PREFIX)
+app.include_router(admin_ops.router, prefix=API_V1_PREFIX)
 
 
 @app.middleware("http")

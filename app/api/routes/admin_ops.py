@@ -1,0 +1,590 @@
+"""
+Admin Operations API Routes (World Game):
+  - Source Requests Inbox (inspect article + stored sources, send sources by email, reject with reason)
+  - Platform Settings (General, Publishing, Hero, Languages, Integrations + SMTP test, Notifications, Ads)
+  - Editorial Users & Access Control (Invite, Roles, TOTP 2FA setup/verify, Login history)
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import smtplib
+import struct
+import time
+from email.message import EmailMessage
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from sqlalchemy import text
+
+from app.api.routes.auth import require_admin
+from app.config import get_settings
+from app.database.models import AutomationState, GameArticle
+from app.database.session import SessionLocal, engine
+
+router = APIRouter(prefix="/admin-ops", tags=["Admin Operations"])
+
+_TABLES_READY = False
+
+
+def _ensure_tables() -> None:
+    global _TABLES_READY
+    if _TABLES_READY:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS admin_source_requests (
+                id SERIAL PRIMARY KEY,
+                requester_name VARCHAR(160) DEFAULT '',
+                requester_email VARCHAR(255) DEFAULT '',
+                article_id INTEGER NULL,
+                article_title VARCHAR(500) DEFAULT '',
+                url VARCHAR(1000) DEFAULT '',
+                jurisdiction_or_region VARCHAR(200) DEFAULT '',
+                notes TEXT DEFAULT '',
+                status VARCHAR(32) DEFAULT 'pending',
+                rejection_reason TEXT DEFAULT '',
+                sent_email_body TEXT DEFAULT '',
+                handled_by VARCHAR(160) DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS admin_platform_settings (
+                id INTEGER PRIMARY KEY,
+                settings_json TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS admin_team_users (
+                id SERIAL PRIMARY KEY,
+                name VARCHAR(160) NOT NULL,
+                email VARCHAR(255) UNIQUE NOT NULL,
+                role VARCHAR(32) NOT NULL DEFAULT 'Editor',
+                totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                totp_required BOOLEAN NOT NULL DEFAULT TRUE,
+                totp_secret VARCHAR(128) DEFAULT '',
+                status VARCHAR(32) NOT NULL DEFAULT 'active',
+                last_active_at TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS admin_login_history (
+                id SERIAL PRIMARY KEY,
+                user_email VARCHAR(255) NOT NULL,
+                role VARCHAR(32) DEFAULT 'Owner',
+                ip_address VARCHAR(128) DEFAULT '',
+                user_agent VARCHAR(500) DEFAULT '',
+                method VARCHAR(64) DEFAULT 'password',
+                success BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+    _TABLES_READY = True
+
+
+def _mask_secret(val: Optional[str]) -> str:
+    s = (val or "").strip()
+    if not s:
+        return ""
+    if len(s) <= 8:
+        return "*" * len(s)
+    return f"{s[:4]}{'*' * min(12, len(s) - 8)}{s[-4:]}"
+
+
+def _default_settings() -> Dict[str, Any]:
+    s = get_settings()
+    return {
+        "general": {
+            "siteName": "World Game",
+            "domain": "worldgame.in",
+            "logoLightUrl": "/brand/logo-light.svg",
+            "logoDarkUrl": "/brand/logo-dark-transparent.svg",
+            "socialYoutube": "https://youtube.com",
+            "socialInstagram": "https://instagram.com",
+            "socialFacebook": "https://facebook.com",
+            "socialX": "https://x.com",
+            "grievanceOfficerName": "Editorial Grievance Desk",
+            "grievanceOfficerEmail": "grievance@worldgame.in",
+            "disclaimer": "Independent gaming, esports, and sports editorial coverage.",
+        },
+        "publishing": {
+            "dailyTarget": max(200, int(getattr(s, "DAILY_ARTICLE_LIMIT", 200) or 200)),
+            "cadenceMinutes": 5,
+            "cadenceMode": "interval",
+            "categoryMix": "50% Playbooks / 50% Live News",
+            "autoHoldSensitive": False,
+        },
+        "hero": {
+            "halfLifeHours": 12,
+            "maxHeroHours": 48,
+            "layoutMode": "Hero Split + Spotlight Rail",
+            "showLiveStrip": True,
+        },
+        "languages": {
+            "enabledLanguages": ["en"],
+            "indexingEnabled": True,
+        },
+        "integrations": {
+            "ga4Id": "",
+            "clarityId": "",
+        },
+        "notifications": {
+            "recipientEmails": "admin@worldgame.in",
+            "notifyOnFailure": True,
+            "notifyOnQuota": True,
+            "failureThreshold": 3,
+        },
+        "ads": {
+            "headerSlot": False,
+            "inArticleSlot": False,
+            "sidebarSlot": False,
+            "footerSlot": False,
+            "adsTxt": "# Add your authorized digital sellers (ads.txt) entries here\n",
+        },
+    }
+
+
+def _integration_status() -> List[Dict[str, Any]]:
+    s = get_settings()
+    keys = [
+        ("NVIDIA NIM", getattr(s, "NVIDIA_API_KEY", "")),
+        ("Tavily Research", getattr(s, "TAVILY_API_KEY", "")),
+        ("APITube News", getattr(s, "API_TUBE_KEY", "") or os.getenv("API_TUBE_KEY", "")),
+        ("Unsplash Media", getattr(s, "UNSPLASH_ACCESS_KEY", "") or os.getenv("UNSPLASH_ACCESS_KEY", "")),
+        ("Pexels Media", getattr(s, "PEXELS_API_KEY", "") or os.getenv("PEXELS_API_KEY", "")),
+        ("SMTP Mailer", os.getenv("SMTP_HOST", "")),
+    ]
+    return [
+        {"name": name, "configured": bool((val or "").strip()), "masked": _mask_secret(val)}
+        for name, val in keys
+    ]
+
+
+def _generate_totp_code(secret_b32: str, for_time: Optional[int] = None) -> str:
+    padded = secret_b32.upper() + "=" * ((8 - len(secret_b32) % 8) % 8)
+    key = base64.b32decode(padded, casefold=True)
+    counter = int((for_time or time.time()) // 30)
+    msg = struct.pack(">Q", counter)
+    digest = hmac.new(key, msg, hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    code_int = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return str(code_int % 1_000_000).zfill(6)
+
+
+def _verify_totp_code(secret_b32: str, code: str) -> bool:
+    clean = (code or "").strip().replace(" ", "")
+    if not clean.isdigit() or len(clean) != 6 or not secret_b32:
+        return False
+    now = int(time.time())
+    return any(_generate_totp_code(secret_b32, now + drift) == clean for drift in (-30, 0, 30))
+
+
+def _seed_initial_users(db) -> None:
+    count = db.execute(text("SELECT COUNT(*) FROM admin_team_users")).scalar() or 0
+    if count == 0:
+        s = get_settings()
+        owner_email = f"{(s.ADMIN_USERNAME or 'admin').strip()}@worldgame.in"
+        secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+        db.execute(
+            text("""
+                INSERT INTO admin_team_users (name, email, role, totp_enabled, totp_required, totp_secret, status, last_active_at)
+                VALUES (:name, :email, 'Owner', FALSE, TRUE, :secret, 'active', CURRENT_TIMESTAMP)
+            """),
+            {"name": s.ADMIN_USERNAME or "Admin", "email": owner_email, "secret": secret},
+        )
+        db.execute(
+            text("""
+                INSERT INTO admin_login_history (user_email, role, ip_address, user_agent, method, success)
+                VALUES (:email, 'Owner', '127.0.0.1', 'Admin Portal', 'password', TRUE)
+            """),
+            {"email": owner_email},
+        )
+        db.commit()
+
+
+class SourceRequestCreate(BaseModel):
+    requester_name: str = ""
+    requester_email: str = ""
+    article_id: Optional[int] = None
+    article_title: str = ""
+    url: str = ""
+    jurisdiction_or_region: str = ""
+    notes: str = ""
+
+
+class SendSourcesPayload(BaseModel):
+    recipient_email: Optional[str] = None
+    subject: Optional[str] = None
+    body: str
+
+
+class RejectRequestPayload(BaseModel):
+    reason: str
+
+
+@router.get("/source-requests")
+def list_source_requests(_admin: str = Depends(require_admin)):
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        rows = db.execute(text("""
+            SELECT id, requester_name, requester_email, article_id, article_title, url,
+                   jurisdiction_or_region, notes, status, rejection_reason, sent_email_body,
+                   handled_by, created_at, updated_at
+            FROM admin_source_requests
+            ORDER BY id DESC
+        """)).mappings().all()
+
+        results = []
+        for r in rows:
+            item = dict(r)
+            article_sources: List[Dict[str, str]] = []
+            art = None
+            if item.get("article_id"):
+                art = db.query(GameArticle).filter(GameArticle.id == item["article_id"]).first()
+            elif item.get("url"):
+                slug_part = item["url"].rstrip("/").split("/")[-1]
+                if slug_part:
+                    art = db.query(GameArticle).filter(GameArticle.slug == slug_part).first()
+            if art:
+                item["article_id"] = art.id
+                item["article_title"] = item["article_title"] or art.title
+                item["article_slug"] = art.slug
+                if getattr(art, "category", None):
+                    article_sources.append({"label": "Category", "value": art.category})
+                if getattr(art, "region", None):
+                    article_sources.append({"label": "Region", "value": art.region})
+                if getattr(art, "primary_image_url", None):
+                    article_sources.append({"label": "Media URL", "value": art.primary_image_url})
+            item["stored_sources"] = article_sources
+            results.append(item)
+        return {"requests": results}
+    finally:
+        db.close()
+
+
+@router.post("/source-requests")
+def create_source_request(payload: SourceRequestCreate, _admin: str = Depends(require_admin)):
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        art_title = payload.article_title.strip()
+        if payload.article_id and not art_title:
+            art = db.query(GameArticle).filter(GameArticle.id == payload.article_id).first()
+            if art:
+                art_title = art.title
+        row = db.execute(
+            text("""
+                INSERT INTO admin_source_requests
+                (requester_name, requester_email, article_id, article_title, url, jurisdiction_or_region, notes, status)
+                VALUES (:name, :email, :aid, :atitle, :url, :jur, :notes, 'pending')
+                RETURNING id, requester_name, requester_email, article_id, article_title, url,
+                          jurisdiction_or_region, notes, status, rejection_reason, created_at
+            """),
+            {
+                "name": payload.requester_name.strip(),
+                "email": payload.requester_email.strip(),
+                "aid": payload.article_id,
+                "atitle": art_title,
+                "url": payload.url.strip(),
+                "jur": payload.jurisdiction_or_region.strip() or "Global",
+                "notes": payload.notes.strip(),
+            },
+        ).mappings().first()
+        db.commit()
+        return {"request": dict(row)}
+    finally:
+        db.close()
+
+
+def _send_smtp_mail(to_email: str, subject: str, body: str) -> Dict[str, Any]:
+    host = (os.getenv("SMTP_HOST", "") or "").strip()
+    if not host:
+        return {"emailed": False, "note": "SMTP not configured; response recorded in audit log."}
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = os.getenv("SMTP_FROM_EMAIL", "") or os.getenv("SMTP_USERNAME", "") or "noreply@worldgame.in"
+    msg["To"] = to_email
+    msg.set_content(body)
+    port = int(os.getenv("SMTP_PORT", "587") or 587)
+    with smtplib.SMTP(host, port, timeout=15) as server:
+        if os.getenv("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes"):
+            server.starttls()
+        if os.getenv("SMTP_USERNAME", "") and os.getenv("SMTP_PASSWORD", ""):
+            server.login(os.getenv("SMTP_USERNAME", ""), os.getenv("SMTP_PASSWORD", ""))
+        server.send_message(msg)
+    return {"emailed": True, "note": f"Sources emailed to {to_email}."}
+
+
+@router.post("/source-requests/{req_id}/send-email")
+def send_sources_by_email(req_id: int, payload: SendSourcesPayload, admin_user: str = Depends(require_admin)):
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        row = db.execute(text("SELECT * FROM admin_source_requests WHERE id = :id"), {"id": req_id}).mappings().first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Source request not found")
+        to_email = (payload.recipient_email or row.get("requester_email") or "").strip()
+        subject = (payload.subject or f"Sources for: {row.get('article_title') or 'Article'}").strip()
+        mail_status = {"emailed": False, "note": "Response recorded."}
+        if to_email:
+            try:
+                mail_status = _send_smtp_mail(to_email, subject, payload.body)
+            except Exception as exc:
+                mail_status = {"emailed": False, "note": f"Saved in log (SMTP error: {exc})"}
+        db.execute(
+            text("""
+                UPDATE admin_source_requests
+                SET status = 'sent', sent_email_body = :body, handled_by = :admin, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id
+            """),
+            {"id": req_id, "body": payload.body, "admin": admin_user},
+        )
+        db.commit()
+        return {"status": "sent", **mail_status}
+    finally:
+        db.close()
+
+
+@router.post("/source-requests/{req_id}/reject")
+def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user: str = Depends(require_admin)):
+    _ensure_tables()
+    if not payload.reason.strip():
+        raise HTTPException(status_code=400, detail="Rejection reason is required")
+    db = SessionLocal()
+    try:
+        res = db.execute(
+            text("""
+                UPDATE admin_source_requests
+                SET status = 'rejected', rejection_reason = :reason, handled_by = :admin, updated_at = CURRENT_TIMESTAMP
+                WHERE id = :id
+                RETURNING id
+            """),
+            {"id": req_id, "reason": payload.reason.strip(), "admin": admin_user},
+        ).first()
+        if not res:
+            raise HTTPException(status_code=404, detail="Source request not found")
+        db.commit()
+        return {"status": "rejected"}
+    finally:
+        db.close()
+
+
+@router.get("/settings")
+def get_admin_settings(_admin: str = Depends(require_admin)):
+    _ensure_tables()
+    defaults = _default_settings()
+    db = SessionLocal()
+    try:
+        row = db.execute(text("SELECT settings_json, updated_at FROM admin_platform_settings WHERE id = 1")).first()
+        if row and row[0]:
+            saved = json.loads(row[0])
+            for section, vals in saved.items():
+                if isinstance(vals, dict) and isinstance(defaults.get(section), dict):
+                    defaults[section].update(vals)
+        return {
+            "settings": defaults,
+            "integrations_status": _integration_status(),
+            "updated_at": row[1].isoformat() if row and row[1] else None,
+        }
+    finally:
+        db.close()
+
+
+@router.put("/settings")
+def save_admin_settings(payload: Dict[str, Any], _admin: str = Depends(require_admin)):
+    _ensure_tables()
+    settings_data = payload.get("settings") if isinstance(payload.get("settings"), dict) else payload
+    pub = settings_data.get("publishing", {})
+    if "dailyTarget" in pub:
+        pub["dailyTarget"] = max(200, int(pub["dailyTarget"] or 200))
+    db = SessionLocal()
+    try:
+        db.execute(
+            text("""
+                INSERT INTO admin_platform_settings (id, settings_json, updated_at)
+                VALUES (1, :sj, CURRENT_TIMESTAMP)
+                ON CONFLICT (id) DO UPDATE SET settings_json = EXCLUDED.settings_json, updated_at = CURRENT_TIMESTAMP
+            """),
+            {"sj": json.dumps(settings_data)},
+        )
+        auto = db.query(AutomationState).first()
+        if auto:
+            if pub.get("dailyTarget"):
+                auto.daily_limit = max(200, int(pub["dailyTarget"]))
+            if pub.get("cadenceMinutes"):
+                auto.interval_seconds = max(60, int(pub["cadenceMinutes"]) * 60)
+        db.commit()
+        return {"status": "saved", "settings": settings_data, "integrations_status": _integration_status()}
+    finally:
+        db.close()
+
+
+@router.post("/settings/smtp-test")
+def test_smtp_connection(payload: Dict[str, Any], _admin: str = Depends(require_admin)):
+    host = (os.getenv("SMTP_HOST", "") or "").strip()
+    if not host:
+        return {"ok": False, "message": "SMTP_HOST is not configured in .env"}
+    recipient = (payload.get("email") or os.getenv("SMTP_FROM_EMAIL", "") or os.getenv("SMTP_USERNAME", "")).strip()
+    try:
+        res = _send_smtp_mail(recipient, "World Game — SMTP Test", "SMTP connection test succeeded.")
+        return {"ok": res["emailed"], "message": res["note"]}
+    except Exception as exc:
+        return {"ok": False, "message": f"SMTP test failed: {exc}"}
+
+
+class InviteUserPayload(BaseModel):
+    email: str
+    name: str = ""
+    role: str = "Editor"
+
+
+class UpdateRolePayload(BaseModel):
+    role: str
+
+
+class VerifyTotpPayload(BaseModel):
+    code: str
+
+
+@router.get("/users")
+def list_admin_users(_admin: str = Depends(require_admin)):
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        _seed_initial_users(db)
+        users = db.execute(text("""
+            SELECT id, name, email, role, totp_enabled, totp_required, status, last_active_at, created_at
+            FROM admin_team_users ORDER BY id ASC
+        """)).mappings().all()
+        history = db.execute(text("""
+            SELECT id, user_email, role, ip_address, user_agent, method, success, created_at
+            FROM admin_login_history ORDER BY id DESC LIMIT 50
+        """)).mappings().all()
+        return {"users": [dict(u) for u in users], "login_history": [dict(h) for h in history]}
+    finally:
+        db.close()
+
+
+@router.post("/users/invite")
+def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: str = Depends(require_admin)):
+    _ensure_tables()
+    email = payload.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid email is required")
+    role = payload.role if payload.role in ("Owner", "Editor", "Viewer") else "Editor"
+    name = payload.name.strip() or email.split("@")[0]
+    totp_required = role in ("Owner", "Editor")
+    secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+    db = SessionLocal()
+    try:
+        if db.execute(text("SELECT id FROM admin_team_users WHERE email = :e"), {"e": email}).first():
+            raise HTTPException(status_code=409, detail="User already exists")
+        row = db.execute(
+            text("""
+                INSERT INTO admin_team_users (name, email, role, totp_enabled, totp_required, totp_secret, status)
+                VALUES (:name, :email, :role, FALSE, :treq, :secret, 'invited')
+                RETURNING id, name, email, role, totp_enabled, totp_required, status, last_active_at, created_at
+            """),
+            {"name": name, "email": email, "role": role, "treq": totp_required, "secret": secret},
+        ).mappings().first()
+        db.execute(
+            text("""
+                INSERT INTO admin_login_history (user_email, role, ip_address, user_agent, method, success)
+                VALUES (:email, :role, :ip, :ua, 'invited', TRUE)
+            """),
+            {"email": email, "role": role, "ip": request.client.host if request.client else "", "ua": f"Invited by {admin_user}"},
+        )
+        db.commit()
+        return {"user": dict(row)}
+    finally:
+        db.close()
+
+
+@router.patch("/users/{user_id}/role")
+def update_user_role(user_id: int, payload: UpdateRolePayload, _admin: str = Depends(require_admin)):
+    _ensure_tables()
+    role = payload.role if payload.role in ("Owner", "Editor", "Viewer") else "Editor"
+    totp_required = role in ("Owner", "Editor")
+    db = SessionLocal()
+    try:
+        row = db.execute(
+            text("""
+                UPDATE admin_team_users SET role = :role, totp_required = :treq
+                WHERE id = :id
+                RETURNING id, name, email, role, totp_enabled, totp_required, status, last_active_at
+            """),
+            {"id": user_id, "role": role, "treq": totp_required},
+        ).mappings().first()
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        db.commit()
+        return {"user": dict(row)}
+    finally:
+        db.close()
+
+
+@router.post("/users/{user_id}/totp/setup")
+def setup_user_totp(user_id: int, _admin: str = Depends(require_admin)):
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        row = db.execute(text("SELECT id, email, totp_secret FROM admin_team_users WHERE id = :id"), {"id": user_id}).mappings().first()
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        secret = row["totp_secret"] or base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+        db.execute(text("UPDATE admin_team_users SET totp_secret = :s WHERE id = :id"), {"id": user_id, "s": secret})
+        db.commit()
+        uri = f"otpauth://totp/WorldGame:{row['email']}?secret={secret}&issuer=WorldGame"
+        return {"secret": secret, "otpauth_url": uri, "current_code_hint": _generate_totp_code(secret)}
+    finally:
+        db.close()
+
+
+@router.post("/users/{user_id}/totp/verify")
+def verify_user_totp(user_id: int, payload: VerifyTotpPayload, _admin: str = Depends(require_admin)):
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        row = db.execute(text("SELECT id, email, role, totp_secret FROM admin_team_users WHERE id = :id"), {"id": user_id}).mappings().first()
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        if not _verify_totp_code(row["totp_secret"], payload.code):
+            raise HTTPException(status_code=400, detail="Invalid 6-digit TOTP code")
+        db.execute(
+            text("UPDATE admin_team_users SET totp_enabled = TRUE, status = 'active', last_active_at = CURRENT_TIMESTAMP WHERE id = :id"),
+            {"id": user_id},
+        )
+        db.execute(
+            text("""
+                INSERT INTO admin_login_history (user_email, role, ip_address, user_agent, method, success)
+                VALUES (:email, :role, '127.0.0.1', 'TOTP Verification', 'totp', TRUE)
+            """),
+            {"email": row["email"], "role": row["role"]},
+        )
+        db.commit()
+        return {"totp_enabled": True}
+    finally:
+        db.close()
+
+
+@router.delete("/users/{user_id}")
+def delete_admin_user(user_id: int, _admin: str = Depends(require_admin)):
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        db.execute(text("DELETE FROM admin_team_users WHERE id = :id"), {"id": user_id})
+        db.commit()
+        return {"deleted": True}
+    finally:
+        db.close()

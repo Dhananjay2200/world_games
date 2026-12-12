@@ -31,6 +31,9 @@ export const ADMIN_NAV_ITEMS = [
   { id: 'media', label: 'Media', icon: ImageIcon },
   { id: 'pipeline', label: 'Pipeline', icon: Workflow },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'sources', label: 'Source Requests', icon: Inbox },
+  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'users', label: 'Users', icon: Users },
 ];
 
 export default function AdminShell({
