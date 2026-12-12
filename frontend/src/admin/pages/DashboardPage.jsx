@@ -102,7 +102,7 @@ export default React.memo(function DashboardPage({ articles = [], trafficData = 
   const sourcesDonut = useMemo(() => {
     const sources = Array.isArray(trafficData?.sources) ? trafficData.sources : [];
     if (sources.length > 0) {
-      return sources.slice(0, 5).map((s) => ({ name: s.source || s.name, value: s.count || 1 }));
+      return sources.slice(0, 5).map((s) => ({ name: s.source_name || s.source || s.name || 'Direct', value: s.count || s.visits || 1 }));
     }
     return [
       { name: 'Google Organic', value: 46 },
@@ -192,7 +192,7 @@ export default React.memo(function DashboardPage({ articles = [], trafficData = 
           </div>
           <div className="mt-2 space-y-1 text-xs">
             {sourcesDonut.map((s, i) => (
-              <div key={s.name} className="flex items-center justify-between">
+              <div key={`${s.name}-${i}`} className="flex items-center justify-between">
                 <span className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: DONUT_COLORS[i % DONUT_COLORS.length] }} />
                   {s.name}
