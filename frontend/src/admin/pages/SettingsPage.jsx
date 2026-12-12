@@ -155,6 +155,12 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
               <Field label="X (Twitter) URL" value={settings.general.socialX} onChange={(v) => update('general', 'socialX', v)} />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="WhatsApp Share Link" value={settings.general.shareWhatsapp ?? ''} onChange={(v) => update('general', 'shareWhatsapp', v)} />
+              <Field label="X (Twitter) Share Link" value={settings.general.shareX ?? ''} onChange={(v) => update('general', 'shareX', v)} />
+              <Field label="Facebook Share Link" value={settings.general.shareFacebook ?? ''} onChange={(v) => update('general', 'shareFacebook', v)} />
+              <Field label="Instagram Share Link" value={settings.general.shareInstagram ?? ''} onChange={(v) => update('general', 'shareInstagram', v)} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Grievance Officer Name" value={settings.general.grievanceOfficerName} onChange={(v) => update('general', 'grievanceOfficerName', v)} />
               <Field label="Grievance Officer Email" value={settings.general.grievanceOfficerEmail} onChange={(v) => update('general', 'grievanceOfficerEmail', v)} />
             </div>

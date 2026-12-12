@@ -113,6 +113,10 @@ def _default_settings() -> Dict[str, Any]:
             "socialInstagram": "https://instagram.com",
             "socialFacebook": "https://facebook.com",
             "socialX": "https://x.com",
+            "shareWhatsapp": "https://wa.me/?text={text}",
+            "shareX": "https://twitter.com/intent/tweet?text={title}&url={url}",
+            "shareFacebook": "https://www.facebook.com/sharer/sharer.php?u={url}",
+            "shareInstagram": "https://www.instagram.com/",
             "grievanceOfficerName": "Editorial Grievance Desk",
             "grievanceOfficerEmail": "grievance@worldgame.in",
             "disclaimer": "Independent gaming, esports, and sports editorial coverage.",
@@ -452,7 +456,13 @@ def get_public_site_config():
                 "instagram": (gen.get("socialInstagram") or "").strip(),
                 "facebook": (gen.get("socialFacebook") or "").strip(),
                 "x": (gen.get("socialX") or "").strip(),
-            }
+            },
+            "share": {
+                "whatsapp": (gen.get("shareWhatsapp") or "").strip(),
+                "x": (gen.get("shareX") or "").strip(),
+                "facebook": (gen.get("shareFacebook") or "").strip(),
+                "instagram": (gen.get("shareInstagram") or "").strip(),
+            },
         }
     finally:
         db.close()

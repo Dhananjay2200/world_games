@@ -1,9 +1,30 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, Copy, X } from 'lucide-react';
-import { shareArticle } from '../../services/api';
+import { apiUrl, shareArticle } from '../../services/api';
+
+function resolveShareLink(template, fallback, vars) {
+  const raw = (template || '').trim() || fallback;
+  return raw
+    .replaceAll('{url}', encodeURIComponent(vars.url))
+    .replaceAll('{title}', encodeURIComponent(vars.title))
+    .replaceAll('{text}', encodeURIComponent(vars.text));
+}
 
 export default function ShareModal({ article, onClose, onShared }) {
   const [copied, setCopied] = useState('');
+  const [shareCfg, setShareCfg] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(apiUrl('/api/v1/admin-ops/public/site-config'), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.share) setShareCfg(d.share);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
   if (!article) return null;
 
   const shareUrl = `${window.location.origin}/article/${encodeURIComponent(article.slug)}`;
@@ -36,13 +57,22 @@ export default function ShareModal({ article, onClose, onShared }) {
 
   const handleInstagram = async () => {
     await handleCopy('Link copied for Instagram');
-    window.open('https://www.instagram.com/', '_blank', 'noopener,noreferrer');
+    const igHref = resolveShareLink(shareCfg?.instagram, 'https://www.instagram.com/', {
+      url: shareUrl,
+      title: article.title || '',
+      text: shareText,
+    });
+    window.open(igHref, '_blank', 'noopener,noreferrer');
   };
 
   const platforms = [
     {
       name: 'WhatsApp',
-      href: `https://wa.me/?text=${encodeURIComponent(shareText)}`,
+      href: resolveShareLink(shareCfg?.whatsapp, 'https://wa.me/?text={text}', {
+        url: shareUrl,
+        title: article.title || '',
+        text: shareText,
+      }),
       accent: 'bg-[#25D366]/15 text-[#25D366] border-[#25D366]/35',
       icon: (
         <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -52,7 +82,11 @@ export default function ShareModal({ article, onClose, onShared }) {
     },
     {
       name: 'X (Twitter)',
-      href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(article.title)}&url=${encodeURIComponent(shareUrl)}`,
+      href: resolveShareLink(shareCfg?.x, 'https://twitter.com/intent/tweet?text={title}&url={url}', {
+        url: shareUrl,
+        title: article.title || '',
+        text: shareText,
+      }),
       accent: 'bg-white/10 text-[var(--text-primary)] border-[var(--glass-border)]',
       icon: (
         <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
@@ -62,7 +96,11 @@ export default function ShareModal({ article, onClose, onShared }) {
     },
     {
       name: 'Facebook',
-      href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`,
+      href: resolveShareLink(shareCfg?.facebook, 'https://www.facebook.com/sharer/sharer.php?u={url}', {
+        url: shareUrl,
+        title: article.title || '',
+        text: shareText,
+      }),
       accent: 'bg-[#1877F2]/15 text-[#3b82f6] border-[#1877F2]/35',
       icon: (
         <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
