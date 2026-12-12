@@ -434,6 +434,30 @@ def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user
         db.close()
 
 
+@router.get("/public/site-config")
+def get_public_site_config():
+    _ensure_tables()
+    defaults = _default_settings()
+    db = SessionLocal()
+    try:
+        row = db.execute(text("SELECT settings_json FROM admin_platform_settings WHERE id = 1")).first()
+        if row and row[0]:
+            saved = json.loads(row[0])
+            if isinstance(saved.get("general"), dict):
+                defaults["general"].update(saved["general"])
+        gen = defaults["general"]
+        return {
+            "social": {
+                "youtube": (gen.get("socialYoutube") or "").strip(),
+                "instagram": (gen.get("socialInstagram") or "").strip(),
+                "facebook": (gen.get("socialFacebook") or "").strip(),
+                "x": (gen.get("socialX") or "").strip(),
+            }
+        }
+    finally:
+        db.close()
+
+
 @router.get("/settings")
 def get_admin_settings(_admin: str = Depends(require_admin)):
     _ensure_tables()

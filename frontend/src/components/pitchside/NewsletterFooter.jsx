@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
-import { sendFooterContactMail } from '../../services/api';
+import { apiUrl, sendFooterContactMail } from '../../services/api';
 
 const SOCIAL_LINKS = [
   {
@@ -46,6 +46,24 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [liveSocial, setLiveSocial] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(apiUrl('/api/v1/admin-ops/public/site-config'))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.social) setLiveSocial(d.social);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const resolvedSocials = SOCIAL_LINKS.map((s) => {
+    const key = s.name === 'YouTube' ? 'youtube' : s.name === 'Instagram' ? 'instagram' : s.name === 'Facebook' ? 'facebook' : 'x';
+    const href = liveSocial ? liveSocial[key] : s.href;
+    return { ...s, href };
+  }).filter((s) => Boolean(s.href && s.href.trim()));
   const [statusMsg, setStatusMsg] = useState('');
   const [statusError, setStatusError] = useState(false);
   const [infoModal, setInfoModal] = useState(null);
@@ -98,7 +116,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
             </p>
 
             <div className="flex items-center justify-center md:justify-start gap-2.5">
-              {SOCIAL_LINKS.map((s) => (
+              {resolvedSocials.map((s) => (
                 <a
                   key={s.name}
                   href={s.href}
