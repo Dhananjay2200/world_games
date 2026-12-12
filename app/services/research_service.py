@@ -5,7 +5,11 @@ authentic facts, rules, dimensions, equipment, and historical context.
 """
 
 from datetime import date
+import html
+import re
 from typing import Dict, List, Optional
+import urllib.parse
+import xml.etree.ElementTree as ET
 import httpx
 from app.config import get_settings
 from app.services.apitube_service import APITubeNewsService
@@ -170,7 +174,18 @@ class ResearchService:
         )
 
         live_news = espn_data + apitube_data
-        combined_findings = live_news + tavily_data
+
+        # Keyless live news & data sources (Google News RSS, GDELT, Steam Store)
+        rss_query = f"{topic_name} {news_angle or category}".strip()
+        google_rss = await self.fetch_google_news_rss(rss_query, limit=4)
+        gdelt_news = await self.fetch_gdelt_news(rss_query, limit=4)
+        steam_info = (
+            await self.fetch_steam_game_info(topic_name)
+            if ("esports" in (category or "").lower() or "digital" in (category or "").lower())
+            else []
+        )
+        live_news = live_news + google_rss + gdelt_news
+        combined_findings = live_news + steam_info + tavily_data
 
         dossier = {
             "topic_name": topic_name,
@@ -189,3 +204,75 @@ class ResearchService:
             ],
         }
         return dossier
+
+    async def fetch_google_news_rss(self, query: str, limit: int = 4) -> List[Dict]:
+        """Keyless news lookup via Google News RSS."""
+        items: List[Dict] = []
+        try:
+            q_enc = urllib.parse.quote_plus(query[:140])
+            rss_url = f"https://news.google.com/rss/search?q={q_enc}&hl=en-US&gl=US&ceid=US:en"
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(rss_url)
+                if resp.status_code == 200 and resp.text:
+                    root = ET.fromstring(resp.text)
+                    for el in root.findall("./channel/item")[:limit]:
+                        title = html.unescape((el.findtext("title") or "").strip())
+                        link = (el.findtext("link") or "").strip()
+                        desc = re.sub(r"<[^>]+>", " ", html.unescape(el.findtext("description") or "")).strip()
+                        if title:
+                            items.append({
+                                "title": title[:220],
+                                "url": link,
+                                "content": (desc or title)[:400],
+                                "source": "Google News RSS",
+                            })
+        except Exception as exc:
+            logger.debug(f"Google News RSS lookup note: {exc}")
+        return items
+
+    async def fetch_gdelt_news(self, query: str, limit: int = 4) -> List[Dict]:
+        """Keyless global news lookup via GDELT Project 2.0 Doc API."""
+        items: List[Dict] = []
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    "https://api.gdeltproject.org/api/v2/doc/doc",
+                    params={"query": query[:140], "mode": "artlist", "format": "json", "maxrecords": limit, "sourcelang": "eng"},
+                )
+                if resp.status_code == 200:
+                    for art in resp.json().get("articles", [])[:limit]:
+                        title = (art.get("title") or "").strip()
+                        if title:
+                            items.append({
+                                "title": title[:220],
+                                "url": (art.get("url") or "").strip(),
+                                "content": f"{title} ({art.get('domain', 'GDELT')})",
+                                "source": art.get("domain") or "GDELT",
+                            })
+        except Exception as exc:
+            logger.debug(f"GDELT lookup note: {exc}")
+        return items
+
+    async def fetch_steam_game_info(self, topic_name: str) -> List[Dict]:
+        """Keyless PC/Esports metadata lookup via Steam Store Search API."""
+        items: List[Dict] = []
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                resp = await client.get(
+                    "https://store.steampowered.com/api/storesearch/",
+                    params={"term": topic_name[:80], "l": "english", "cc": "us"},
+                )
+                if resp.status_code == 200:
+                    for g in resp.json().get("items", [])[:2]:
+                        app_id = g.get("id")
+                        name = g.get("name", topic_name)
+                        if app_id:
+                            items.append({
+                                "title": f"{name} — Steam Store Record",
+                                "url": f"https://store.steampowered.com/app/{app_id}/",
+                                "content": f"Steam App ID {app_id}: {name} (Metacritic: {g.get('metascore') or 'N/A'})",
+                                "source": "Steam Store API",
+                            })
+        except Exception as exc:
+            logger.debug(f"Steam info lookup note: {exc}")
+        return items

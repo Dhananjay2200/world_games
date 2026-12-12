@@ -151,7 +151,18 @@ class ImageService:
         if strict_comm and strict_comm.get("image_url"):
             return strict_comm
 
-        # Tier 3: Category Fallback
+        # Tier 3: Steam Store Header Image (free, no key — ideal for esports/video games)
+        if "esports" in (category or "").lower() or "digital" in (category or "").lower():
+            steam_img = await self.fetch_steam_game_image(topic_name)
+            if steam_img and steam_img.get("image_url"):
+                return steam_img
+
+        # Tier 4: Openverse Creative Commons Search (free, no API key)
+        openverse_img = await self.fetch_openverse_image(f"{topic_name} {category}")
+        if openverse_img and openverse_img.get("image_url"):
+            return openverse_img
+
+        # Tier 5: Category Fallback
         fallback_url = DEFAULT_FALLBACK_IMAGES.get(category, DEFAULT_FALLBACK_IMAGES["General"])
         return {
             "image_url": fallback_url,
@@ -159,6 +170,55 @@ class ImageService:
             "attribution": "Editorial sports imagery via Unsplash Free License",
             "license": "Unsplash Commercial Free Use",
         }
+
+    async def fetch_steam_game_image(self, topic_name: str) -> Optional[Dict]:
+        """Fetches official game header artwork from Steam Store Search API (no API key)."""
+        try:
+            async with httpx.AsyncClient(timeout=8.0, headers=self.headers) as client:
+                resp = await client.get(
+                    "https://store.steampowered.com/api/storesearch/",
+                    params={"term": topic_name[:80], "l": "english", "cc": "us"},
+                )
+                if resp.status_code == 200:
+                    items = resp.json().get("items", [])
+                    if items:
+                        top = items[0]
+                        app_id = top.get("id")
+                        img_url = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg" if app_id else top.get("tiny_image")
+                        if img_url:
+                            return {
+                                "image_url": img_url,
+                                "caption": f"{top.get('name', topic_name)} — Official Game Artwork",
+                                "attribution": "Game artwork via Steam Store Public Catalog",
+                                "license": "Editorial Press & Store Media",
+                            }
+        except Exception as exc:
+            logger.debug(f"Steam image lookup note for '{topic_name}': {exc}")
+        return None
+
+    async def fetch_openverse_image(self, query: str) -> Optional[Dict]:
+        """Fetches Creative Commons image from Openverse API (no API key)."""
+        try:
+            async with httpx.AsyncClient(timeout=8.0, headers=self.headers) as client:
+                resp = await client.get(
+                    "https://api.openverse.org/v1/images/",
+                    params={"q": query[:120], "license_type": "commercial", "page_size": 5},
+                )
+                if resp.status_code == 200:
+                    for item in resp.json().get("results", []):
+                        img_url = (item.get("url") or "").strip()
+                        if img_url.startswith("http") and not img_url.lower().endswith(".svg"):
+                            creator = re_strip_html(item.get("creator") or "Openverse Contributor")
+                            lic = (item.get("license") or "CC").upper()
+                            return {
+                                "image_url": img_url,
+                                "caption": re_strip_html(item.get("title") or query)[:180],
+                                "attribution": f"Photo by {creator} via Openverse ({lic})",
+                                "license": lic,
+                            }
+        except Exception as exc:
+            logger.debug(f"Openverse image lookup note for '{query}': {exc}")
+        return None
 
 
 def re_strip_html(text: str) -> str:
