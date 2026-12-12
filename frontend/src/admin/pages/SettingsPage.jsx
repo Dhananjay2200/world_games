@@ -96,13 +96,11 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
   const handleAdImageUpload = async (slotKey, file) => {
     if (!file) return;
-    const form = new FormData();
-    form.append('file', file);
     try {
       const res = await fetch(apiUrl('/api/v1/admin-ops/settings/ad-image'), {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: form,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': file.type || 'image/png' },
+        body: file,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) throw new Error(data.detail || 'Upload failed.');

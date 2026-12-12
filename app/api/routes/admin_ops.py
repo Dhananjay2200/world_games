@@ -20,7 +20,7 @@ import uuid
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -499,13 +499,13 @@ _AD_IMAGES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "
 
 
 @router.post("/settings/ad-image")
-async def upload_ad_image(file: UploadFile = File(...), _admin: str = Depends(require_admin)):
-    content_type = (file.content_type or "").lower()
+async def upload_ad_image(request: Request, _admin: str = Depends(require_admin)):
+    content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     ext_map = {"image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
     ext = ext_map.get(content_type)
     if not ext:
         raise HTTPException(status_code=400, detail="Only PNG, JPG, WEBP, or GIF images are allowed.")
-    data = await file.read()
+    data = await request.body()
     if not data or len(data) > 5 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Image must be non-empty and under 5 MB.")
     os.makedirs(_AD_IMAGES_DIR, exist_ok=True)
