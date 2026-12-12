@@ -526,6 +526,18 @@ def get_ad_image(filename: str):
     return FileResponse(target)
 
 
+@router.delete("/settings/ad-image")
+def delete_ad_image(url: str = "", _admin: str = Depends(require_admin)):
+    prefix = "/api/v1/admin-ops/public/ad-image/"
+    if prefix in (url or ""):
+        fname = os.path.basename(url.split(prefix, 1)[-1].split("?")[0])
+        if fname:
+            target = os.path.abspath(os.path.join(_AD_IMAGES_DIR, fname))
+            if target.startswith(_AD_IMAGES_DIR + os.sep) and os.path.isfile(target):
+                os.remove(target)
+    return {"deleted": True}
+
+
 @router.get("/settings")
 def get_admin_settings(_admin: str = Depends(require_admin)):
     _ensure_tables()

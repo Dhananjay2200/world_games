@@ -118,6 +118,43 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
     }
   };
 
+  const handleDeleteAdSlot = async (slotKey, slotLabel) => {
+    if (!settings) return;
+    const oldImg = settings.ads?.[`${slotKey}ImageUrl`] || '';
+    const nextSettings = {
+      ...settings,
+      ads: {
+        ...settings.ads,
+        [`${slotKey}Slot`]: false,
+        [`${slotKey}ImageUrl`]: '',
+        [`${slotKey}TargetUrl`]: '',
+      },
+    };
+    setSettings(nextSettings);
+    try {
+      if (oldImg) {
+        await fetch(apiUrl(`/api/v1/admin-ops/settings/ad-image?url=${encodeURIComponent(oldImg)}`), {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {});
+      }
+      const res = await fetch(apiUrl('/api/v1/admin-ops/settings'), {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ settings: nextSettings }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSettings(data.settings);
+        setToast(`${slotLabel} deleted.`);
+      } else {
+        setToast('Failed to delete ad slot.');
+      }
+    } catch {
+      setToast('Failed to delete ad slot.');
+    }
+  };
+
   if (loading && !settings) return <p className="text-xs text-[var(--wg-muted)] p-4">Loading settings...</p>;
   if (!settings) {
     return (
@@ -268,19 +305,30 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
                   <div key={slot.key} className="rounded-[12px] border border-[var(--wg-border)] p-4 space-y-3 bg-[var(--wg-input-bg)]/40">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Toggle label={slot.label} checked={settings.ads[`${slot.key}Slot`]} onChange={(v) => update('ads', `${slot.key}Slot`, v)} />
-                      <label className="px-3 py-1.5 rounded-[10px] bg-[#7C3AED] text-white text-[11px] font-bold cursor-pointer">
-                        Upload Photo
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) handleAdImageUpload(slot.key, f);
-                            e.target.value = '';
-                          }}
-                        />
-                      </label>
+                      <div className="flex items-center gap-2">
+                        <label className="px-3 py-1.5 rounded-[10px] bg-[#7C3AED] text-white text-[11px] font-bold cursor-pointer">
+                          Upload Photo
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleAdImageUpload(slot.key, f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        {(settings.ads[`${slot.key}Slot`] || imgUrl || targetUrl) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAdSlot(slot.key, slot.label)}
+                            className="px-3 py-1.5 rounded-[10px] border border-rose-500/40 bg-rose-500/10 text-rose-400 text-[11px] font-bold cursor-pointer"
+                          >
+                            Delete Ad
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div
                       onDragOver={(e) => e.preventDefault()}
