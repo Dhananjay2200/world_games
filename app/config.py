@@ -4,8 +4,9 @@ Loads environment variables and provides validated system settings for WorldGame
 """
 
 from functools import lru_cache
+import secrets
 from typing import Any, Literal, Optional
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,7 +14,7 @@ class Settings(BaseSettings):
     # App Settings
     APP_NAME: str = "WorldGames AI"
     APP_ENV: Literal["development", "testing", "production"] = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
     HOST: str = "127.0.0.1"
     PORT: int = 8086
     SITE_URL: str = "https://worldgame.in"
@@ -55,8 +56,8 @@ class Settings(BaseSettings):
     UNSPLASH_ACCESS_KEY: str = ""
     PEXELS_API_KEY: str = ""
 
-    # PostgreSQL Database Configuration
-    DATABASE_URL: str = "postgresql+psycopg2://postgres:Dk#22000@localhost:5432/world_games_ai"
+    # PostgreSQL Database Configuration (override in .env)
+    DATABASE_URL: str = "postgresql+psycopg2://postgres:your_password@localhost:5432/world_games_ai"
     DB_POOL_SIZE: int = 15
     DB_MAX_OVERFLOW: int = 30
     DB_ECHO: bool = False
@@ -68,7 +69,7 @@ class Settings(BaseSettings):
     # Admin Portal Authentication (Compulsory from .env)
     ADMIN_USERNAME: str = ""
     ADMIN_PASSWORD: str = ""
-    JWT_SECRET_KEY: str = "worldgames-super-secret-admin-key-2026"
+    JWT_SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 15  # 15 days
 

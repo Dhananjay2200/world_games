@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from app.api.routes.auth import require_admin
 from app.database.session import get_db, SessionLocal
 from app.database.models import GameArticle
 from app.services.publisher_service import PublisherService
@@ -113,7 +114,11 @@ def get_review_queue(
 
 
 @router.post("/batch")
-def batch_publish(req: BatchPublishRequest, db: Session = Depends(get_db)):
+def batch_publish(
+    req: BatchPublishRequest,
+    db: Session = Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
     """Batch publishes selected articles by ID."""
     if not req.article_ids:
         raise HTTPException(status_code=400, detail="No article IDs provided.")
@@ -169,14 +174,18 @@ def get_cache_telemetry():
 
 
 @router.post("/cache/flush")
-def flush_cache():
+def flush_cache(_admin: str = Depends(require_admin)):
     """Manually invalidates the high-concurrency memory cache."""
     cache_service.invalidate()
     return {"message": "Memory cache successfully flushed.", "stats": cache_service.get_stats()}
 
 
 @router.post("/{article_id}")
-def publish_single_article(article_id: int, db: Session = Depends(get_db)):
+def publish_single_article(
+    article_id: int,
+    db: Session = Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
     """Publishes a single article from review queue."""
     service = PublisherService(db)
     count = service.batch_publish([article_id])
@@ -186,7 +195,11 @@ def publish_single_article(article_id: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/{article_id}")
-def delete_article(article_id: int, db: Session = Depends(get_db)):
+def delete_article(
+    article_id: int,
+    db: Session = Depends(get_db),
+    _admin: str = Depends(require_admin),
+):
     """Deletes or rejects an article and flushes cached entries."""
     article = db.query(GameArticle).filter(GameArticle.id == article_id).first()
     if not article:

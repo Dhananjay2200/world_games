@@ -4,8 +4,9 @@ Autonomous Generation Scheduler API Route.
 
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from app.api.routes.auth import require_admin
 from app.database.session import SessionLocal
 from app.database.models import AutomationState, GameArticle
 from app.services.scheduler_service import SchedulerService
@@ -19,7 +20,7 @@ class StartAutomationRequest(BaseModel):
 
 
 @router.post("/start")
-async def start_automation(req: StartAutomationRequest):
+async def start_automation(req: StartAutomationRequest, _admin: str = Depends(require_admin)):
     """Starts the continuous background article generator (target up to 200/day)."""
     success = await SchedulerService.start_automation(interval_seconds=req.interval_seconds)
     return {
@@ -29,7 +30,7 @@ async def start_automation(req: StartAutomationRequest):
 
 
 @router.post("/stop")
-async def stop_automation():
+async def stop_automation(_admin: str = Depends(require_admin)):
     """Stops the continuous background article generator."""
     await SchedulerService.stop_automation()
     return {

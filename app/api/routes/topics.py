@@ -6,6 +6,7 @@ from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
+from app.api.routes.auth import require_admin
 from app.database.session import get_db
 from app.database.models import GameTopic
 from app.services.discovery_service import DiscoveryService, WORLD_REGIONS, GAME_CATEGORIES
@@ -59,6 +60,7 @@ def get_taxonomy():
 async def trigger_discovery(
     req: DiscoverTopicRequest,
     db: Session = Depends(get_db),
+    _admin: str = Depends(require_admin),
 ):
     """Forces discovery of a novel game topic."""
     service = DiscoveryService(db)

@@ -3,8 +3,9 @@ Workflow Execution API Route.
 """
 
 from typing import Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from app.api.routes.auth import require_admin
 from app.graph.workflow import run_single_game_workflow
 from app.utils.logging import logger
 
@@ -21,7 +22,7 @@ class RunWorkflowRequest(BaseModel):
 
 
 @router.post("/run")
-async def trigger_workflow(req: RunWorkflowRequest):
+async def trigger_workflow(req: RunWorkflowRequest, _admin: str = Depends(require_admin)):
     """Executes a complete LangGraph cycle for a Playbook or Sports News story."""
     try:
         result = await run_single_game_workflow(

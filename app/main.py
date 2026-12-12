@@ -52,10 +52,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Configure CORS for local development and production
+# Configure CORS for production domain (+ local dev when DEBUG=true)
+_allowed_origins = ["https://worldgame.in", "https://www.worldgame.in"]
+if settings.DEBUG:
+    _allowed_origins += ["http://localhost:5173", "http://127.0.0.1:5173"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

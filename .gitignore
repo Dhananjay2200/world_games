@@ -31,6 +31,7 @@ wheels/
 .env
 .env.*
 !.env.example
+AUDIT.md
 .venv
 venv/
 
