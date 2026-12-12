@@ -42,7 +42,7 @@ const SOCIAL_LINKS = [
   },
 ];
 
-export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome, theme = 'dark' }) {
+export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome, onOpenPrivacy, theme = 'dark' }) {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -151,7 +151,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                 { label: 'Home', action: onGoHome },
                 { label: 'About Us', action: () => setInfoModal('about') },
                 { label: 'Contact Us', action: () => setInfoModal('contact') },
-                { label: 'Privacy Policy', action: () => setInfoModal('privacy') },
+                { label: 'Privacy Policy', action: () => (onOpenPrivacy ? onOpenPrivacy() : (window.location.href = '/privacy-policy')) },
               ].map((lnk) => (
                 <button
                   key={lnk.label}

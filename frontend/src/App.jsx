@@ -20,6 +20,7 @@ import ShareModal from './components/pitchside/ShareModal';
 import ReaderLoginModal from './components/pitchside/ReaderLoginModal';
 import GameBlocksSection from './components/pitchside/GameBlocksSection';
 import BrandLoader from './components/BrandLoader';
+import PrivacyPolicyPage from './components/PrivacyPolicyPage';
 const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
@@ -32,6 +33,9 @@ function parseRoute(pathname) {
   }
   if (clean === '/catalog' || clean.startsWith('/catalog/')) {
     return { view: 'catalog', slug: null };
+  }
+  if (clean === '/privacy-policy' || clean === '/privacy') {
+    return { view: 'privacy', slug: null };
   }
   if (clean.startsWith('/article/')) {
     const slug = decodeURIComponent(clean.replace('/article/', ''));
@@ -407,7 +411,9 @@ export default function App() {
         onToggleTheme={toggleTheme}
       />
 
-      {route.view === 'article' ? (
+      {route.view === 'privacy' ? (
+        <PrivacyPolicyPage onBack={() => navigate('/')} />
+      ) : route.view === 'article' ? (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-20">
           {detailLoading ? (
             <BrandLoader label="Loading article…" />
@@ -512,6 +518,7 @@ export default function App() {
         }}
         onOpenAll={() => navigate('/catalog')}
         onGoHome={resetAllFilters}
+        onOpenPrivacy={() => navigate('/privacy-policy')}
         theme={theme}
       />
 
