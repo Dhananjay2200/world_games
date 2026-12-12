@@ -230,10 +230,10 @@ export default function ArticlesPage({
             </div>
           </div>
 
-          {tab === 'IN_REVIEW' && filtered.length > 0 && (
+          {(tab === 'IN_REVIEW' || tab === 'ARCHIVED') && filtered.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#7C3AED]/60 bg-[#7C3AED]/10 px-4 py-2.5 text-xs">
               <span className="font-semibold">
-                {filtered.length} held article(s) awaiting review
+                {filtered.length} {tab === 'ARCHIVED' ? 'archived' : 'held'} article(s) {tab === 'ARCHIVED' ? 'ready to publish' : 'awaiting review'}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 {selected.size > 0 && (
@@ -265,17 +265,17 @@ export default function ArticlesPage({
                     setPublishing(true);
                     try {
                       await onBatchPublish?.(ids);
-                      notify(`Published all ${ids.length} held article(s).`);
+                      notify(`Published all ${ids.length} ${tab === 'ARCHIVED' ? 'archived' : 'held'} article(s).`);
                       setSelected(new Set());
                     } catch (err) {
-                      notify(err?.message || 'Failed to publish held articles.');
+                      notify(err?.message || 'Failed to publish articles.');
                     } finally {
                       setPublishing(false);
                     }
                   }}
                   className="rounded-[10px] bg-[#A3E635] text-[#0B0E17] px-3.5 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> {publishing ? 'Publishing...' : `Publish All Held (${filtered.length})`}
+                  <CheckCircle2 className="w-3.5 h-3.5" /> {publishing ? 'Publishing...' : tab === 'ARCHIVED' ? `Publish All Archived (${filtered.length})` : `Publish All Held (${filtered.length})`}
                 </button>
               </div>
             </div>
@@ -284,7 +284,7 @@ export default function ArticlesPage({
           {selected.size > 0 && (
             <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[#7C3AED] bg-[#7C3AED]/15 px-4 py-2.5 text-xs">
               <span className="font-bold">{selected.size} selected</span>
-              {(tab === 'IN_REVIEW' || tab === 'READY') && (
+              {(tab === 'IN_REVIEW' || tab === 'READY' || tab === 'ARCHIVED') && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -364,7 +364,7 @@ export default function ArticlesPage({
                           <button type="button" title="Preview" onClick={() => onPreviewArticle?.(a)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
                             <Eye className="w-4 h-4 text-[#7C3AED]" />
                           </button>
-                          {(tab === 'IN_REVIEW' || tab === 'READY') && (
+                          {(tab === 'IN_REVIEW' || tab === 'READY' || tab === 'ARCHIVED') && (
                             <button
                               type="button"
                               disabled={publishing}
