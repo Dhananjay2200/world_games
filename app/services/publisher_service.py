@@ -388,11 +388,8 @@ class PublisherService:
 
         daily_count = 0
         if auto_state:
-            if auto_state.last_reset_date != today_str:
-                auto_state.daily_count = 0
-                auto_state.last_reset_date = today_str
-                self.db.commit()
-            daily_count = auto_state.daily_count
+            if auto_state.last_reset_date == today_str:
+                daily_count = auto_state.daily_count or 0
 
         total_published = self.db.query(GameArticle).filter(GameArticle.status == "PUBLISHED").count()
         total_playbooks = self.db.query(GameArticle).filter(GameArticle.status == "PUBLISHED", GameArticle.article_type == "PLAYBOOK").count()
@@ -401,11 +398,7 @@ class PublisherService:
         total_topics = self.db.query(GameTopic).count()
 
         from app.services.scheduler_service import SchedulerService
-        live_running = SchedulerService.is_running()
-        if auto_state and auto_state.is_running and not live_running:
-            auto_state.is_running = False
-            auto_state.next_run_at = None
-            self.db.commit()
+        live_running = SchedulerService.is_running() or bool(auto_state and auto_state.is_running)
 
         avg_score_res = self.db.query(func.avg(GameArticle.score)).scalar() or 0.0
 

@@ -47,12 +47,31 @@ class SchedulerService:
 
     @staticmethod
     async def start_automation(interval_seconds: int = 300) -> bool:
-        """Starts background automation worker loop."""
+        """Starts background automation worker loop on exactly one leader worker."""
         global _scheduler_task, _stop_event
 
         if SchedulerService.is_running():
             logger.info("Scheduler already running.")
             return True
+
+        import os
+        lock_path = "/tmp/worldgames_scheduler.lock" if os.name != "nt" else os.path.join(os.getenv("TEMP", "."), "worldgames_scheduler.lock")
+        my_pid = os.getpid()
+        try:
+            if os.path.exists(lock_path):
+                with open(lock_path, "r") as f:
+                    old_pid = int((f.read() or "0").strip() or 0)
+                if old_pid and old_pid != my_pid:
+                    try:
+                        os.kill(old_pid, 0)
+                        logger.info(f"Scheduler already owned by worker PID {old_pid}.")
+                        return True
+                    except OSError:
+                        pass
+            with open(lock_path, "w") as f:
+                f.write(str(my_pid))
+        except Exception:
+            pass
 
         _stop_event.clear()
 
@@ -159,6 +178,12 @@ class SchedulerService:
     async def _worker_loop(interval_seconds: int):
         from app.graph.workflow import run_single_game_workflow
 
+        try:
+            await asyncio.wait_for(_stop_event.wait(), timeout=12)
+            return
+        except asyncio.TimeoutError:
+            pass
+
         cycle_idx = 0
         while not _stop_event.is_set():
             db = SessionLocal()
@@ -181,6 +206,7 @@ class SchedulerService:
                         state.next_run_at = None
                         db.commit()
                         cache_service.invalidate("stats:")
+                    db.close()
                     await asyncio.wait_for(_stop_event.wait(), timeout=600)
                     continue
 
@@ -189,10 +215,17 @@ class SchedulerService:
                 from app.database.models import GameArticle
                 last_art = db.query(GameArticle.article_type).order_by(GameArticle.id.desc()).first()
                 run_news_next = (last_art is not None and last_art[0] == "PLAYBOOK")
+                news_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
+                candidate = (
+                    await SchedulerService._pick_auto_news_candidate(db, prefer_source=news_source)
+                    if run_news_next
+                    else None
+                )
+            finally:
+                db.close()
 
+            try:
                 if run_news_next:
-                    news_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
-                    candidate = await SchedulerService._pick_auto_news_candidate(db, prefer_source=news_source)
                     if candidate:
                         logger.info(
                             f"[Scheduler] Last article was PLAYBOOK -> running LIVE NEWS ({news_source.upper()}) cycle [{daily_count + 1}/{daily_limit}]: "
@@ -222,7 +255,11 @@ class SchedulerService:
                         )
                     elif pb_status == "DUPLICATE_REJECTED":
                         fallback_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
-                        candidate = await SchedulerService._pick_auto_news_candidate(db, prefer_source=fallback_source)
+                        db_cand = SessionLocal()
+                        try:
+                            candidate = await SchedulerService._pick_auto_news_candidate(db_cand, prefer_source=fallback_source)
+                        finally:
+                            db_cand.close()
                         if candidate:
                             logger.info(
                                 f"[Scheduler] Playbook for '{pb_topic}' already exists (no sport-specific news) -> "
@@ -241,12 +278,16 @@ class SchedulerService:
 
                 # Re-query fresh state and update next run time only if still active
                 if not _stop_event.is_set():
-                    state = db.query(AutomationState).first()
-                    if state and state.is_running:
-                        state.last_run_at = datetime.utcnow()
-                        state.next_run_at = datetime.utcnow() + timedelta(seconds=interval_seconds)
-                        db.commit()
-                        cache_service.invalidate("stats:")
+                    db_upd = SessionLocal()
+                    try:
+                        state = db_upd.query(AutomationState).first()
+                        if state and state.is_running:
+                            state.last_run_at = datetime.utcnow()
+                            state.next_run_at = datetime.utcnow() + timedelta(seconds=interval_seconds)
+                            db_upd.commit()
+                            cache_service.invalidate("stats:")
+                    finally:
+                        db_upd.close()
 
             except asyncio.CancelledError:
                 break
@@ -254,8 +295,6 @@ class SchedulerService:
                 pass
             except Exception as e:
                 logger.error(f"Error in scheduler execution cycle: {e}")
-            finally:
-                db.close()
 
             if _stop_event.is_set():
                 break
