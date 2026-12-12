@@ -298,22 +298,43 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 comments={comments}
                 onPreviewArticle={(a) => setPreviewArticle(a)}
                 onPublishArticle={async (id) => {
-                  await fetch(apiUrl('/api/v1/publish/batch'), {
+                  const res = await fetch(apiUrl('/api/v1/publish/batch'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                     body: JSON.stringify({ article_ids: [id] }),
                   });
-                  loadAll({ silent: true });
+                  if (res.status === 401) {
+                    handleLogout();
+                    throw new Error('Session expired. Please sign in again.');
+                  }
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || `Failed to publish article (HTTP ${res.status})`);
+                  }
+                  const nowIso = new Date().toISOString();
+                  setArticles((prev) => prev.map((a) => (a.id === id ? { ...a, status: 'PUBLISHED', published_at: a.published_at || nowIso } : a)));
+                  await loadAll({ silent: true });
                   onRefreshStats?.();
                 }}
                 onBatchPublish={async (ids) => {
                   if (!Array.isArray(ids) || ids.length === 0) return;
-                  await fetch(apiUrl('/api/v1/publish/batch'), {
+                  const res = await fetch(apiUrl('/api/v1/publish/batch'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                     body: JSON.stringify({ article_ids: ids }),
                   });
-                  loadAll({ silent: true });
+                  if (res.status === 401) {
+                    handleLogout();
+                    throw new Error('Session expired. Please sign in again.');
+                  }
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || `Failed to publish articles (HTTP ${res.status})`);
+                  }
+                  const idSet = new Set(ids);
+                  const nowIso = new Date().toISOString();
+                  setArticles((prev) => prev.map((a) => (idSet.has(a.id) ? { ...a, status: 'PUBLISHED', published_at: a.published_at || nowIso } : a)));
+                  await loadAll({ silent: true });
                   onRefreshStats?.();
                 }}
                 onDeleteArticle={async (id) => {

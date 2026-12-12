@@ -46,6 +46,7 @@ export default function ArticlesPage({
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState(new Set());
   const [notice, setNotice] = useState('');
+  const [publishing, setPublishing] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -238,24 +239,43 @@ export default function ArticlesPage({
                 {selected.size > 0 && (
                   <button
                     type="button"
+                    disabled={publishing}
                     onClick={async () => {
-                      await onBatchPublish?.(Array.from(selected));
-                      setSelected(new Set());
+                      setPublishing(true);
+                      try {
+                        await onBatchPublish?.(Array.from(selected));
+                        notify(`Published ${selected.size} selected article(s).`);
+                        setSelected(new Set());
+                      } catch (err) {
+                        notify(err?.message || 'Failed to publish selected articles.');
+                      } finally {
+                        setPublishing(false);
+                      }
                     }}
-                    className="rounded-[10px] bg-[#7C3AED] text-white px-3.5 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5"
+                    className="rounded-[10px] bg-[#7C3AED] text-white px-3.5 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Publish Selected ({selected.size})
+                    <CheckCircle2 className="w-3.5 h-3.5" /> {publishing ? 'Publishing...' : `Publish Selected (${selected.size})`}
                   </button>
                 )}
                 <button
                   type="button"
+                  disabled={publishing}
                   onClick={async () => {
-                    await onBatchPublish?.(filtered.map((a) => a.id));
-                    setSelected(new Set());
+                    const ids = filtered.map((a) => a.id);
+                    setPublishing(true);
+                    try {
+                      await onBatchPublish?.(ids);
+                      notify(`Published all ${ids.length} held article(s).`);
+                      setSelected(new Set());
+                    } catch (err) {
+                      notify(err?.message || 'Failed to publish held articles.');
+                    } finally {
+                      setPublishing(false);
+                    }
                   }}
-                  className="rounded-[10px] bg-[#A3E635] text-[#0B0E17] px-3.5 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5"
+                  className="rounded-[10px] bg-[#A3E635] text-[#0B0E17] px-3.5 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Publish All Held ({filtered.length})
+                  <CheckCircle2 className="w-3.5 h-3.5" /> {publishing ? 'Publishing...' : `Publish All Held (${filtered.length})`}
                 </button>
               </div>
             </div>
@@ -345,7 +365,22 @@ export default function ArticlesPage({
                             <Eye className="w-4 h-4 text-[#7C3AED]" />
                           </button>
                           {(tab === 'IN_REVIEW' || tab === 'READY') && (
-                            <button type="button" onClick={() => onPublishArticle?.(a.id)} className="inline-flex items-center gap-1 rounded-lg bg-[#A3E635] text-[#0B0E17] px-2.5 py-1 text-[11px] font-bold cursor-pointer">
+                            <button
+                              type="button"
+                              disabled={publishing}
+                              onClick={async () => {
+                                setPublishing(true);
+                                try {
+                                  await onPublishArticle?.(a.id);
+                                  notify(`Published "${a.title}".`);
+                                } catch (err) {
+                                  notify(err?.message || 'Failed to publish article.');
+                                } finally {
+                                  setPublishing(false);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#A3E635] text-[#0B0E17] px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-60"
+                            >
                               <CheckCircle2 className="w-3.5 h-3.5" /> Publish
                             </button>
                           )}
