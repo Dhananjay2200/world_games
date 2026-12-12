@@ -3,6 +3,7 @@ Main FastAPI Application Entrypoint for WorldGames AI.
 High-throughput, GZip-compressed, static SPA-ready platform built for 1M+ concurrent readers.
 """
 
+import asyncio
 import os
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, Response
@@ -93,11 +94,11 @@ async def track_ai_crawler_fetches(request: Request, call_next):
             if stype in ("ai_crawler", "search_crawler"):
                 ref = request.headers.get("referer", "")
                 dev = detect_device_name(ua)
-                loc = detect_location(request)
 
                 def _log_bot():
                     db = SessionLocal()
                     try:
+                        loc = detect_location(request)
                         record_traffic_event(
                             db=db,
                             path=path,
@@ -109,7 +110,7 @@ async def track_ai_crawler_fetches(request: Request, call_next):
                     finally:
                         db.close()
 
-                await run_in_threadpool(_log_bot)
+                asyncio.create_task(run_in_threadpool(_log_bot))
     except Exception:
         pass
     return response
