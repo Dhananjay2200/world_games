@@ -88,11 +88,17 @@ async def get_article_by_slug(slug: str, request: Request):
         def _load_slug():
             db = SessionLocal()
             try:
+                from app.database.models import GameArticle
+                row = db.query(GameArticle.status).filter(GameArticle.slug == slug).first()
+                if row and str(row[0] or "").upper() in ("ARCHIVED", "DELETED"):
+                    return "GONE", None
                 return PublisherService(db).fetch_and_cache_article_by_slug(slug)
             finally:
                 db.close()
 
         json_bytes, etag = await run_in_threadpool(_load_slug)
+        if json_bytes == "GONE":
+            raise HTTPException(status_code=410, detail="This article has been archived or removed.")
         if not json_bytes:
             raise HTTPException(status_code=404, detail="Game guide not found.")
 

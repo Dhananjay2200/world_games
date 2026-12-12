@@ -21,6 +21,9 @@ import ReaderLoginModal from './components/pitchside/ReaderLoginModal';
 import GameBlocksSection from './components/pitchside/GameBlocksSection';
 import BrandLoader from './components/BrandLoader';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage';
+import TrustPage from './components/TrustPage';
+import RequestSourcePage from './components/RequestSourcePage';
+import CookieConsentBanner from './components/CookieConsentBanner';
 const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
@@ -36,6 +39,13 @@ function parseRoute(pathname) {
   }
   if (clean === '/privacy-policy' || clean === '/privacy') {
     return { view: 'privacy', slug: null };
+  }
+  if (clean === '/request-source') {
+    return { view: 'request-source', slug: null };
+  }
+  const trustMatch = clean.match(/^\/(editorial-policy|corrections|terms|disclaimer|grievance|credits)$/);
+  if (trustMatch) {
+    return { view: 'trust', slug: trustMatch[1] };
   }
   if (clean.startsWith('/article/')) {
     const slug = decodeURIComponent(clean.replace('/article/', ''));
@@ -55,6 +65,13 @@ function getSessionId() {
 
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
+  const [cookieBannerOpen, setCookieBannerOpen] = useState(() => {
+    try {
+      return !localStorage.getItem('wg_cookie_consent');
+    } catch {
+      return false;
+    }
+  });
   const [theme, setTheme] = useState(() => {
     try {
       return localStorage.getItem('wg_theme') === 'light' ? 'light' : 'dark';
@@ -413,6 +430,10 @@ export default function App() {
 
       {route.view === 'privacy' ? (
         <PrivacyPolicyPage onBack={() => navigate('/')} />
+      ) : route.view === 'request-source' ? (
+        <RequestSourcePage onBack={() => navigate('/')} />
+      ) : route.view === 'trust' ? (
+        <TrustPage pageKey={route.slug} onBack={() => navigate('/')} />
       ) : route.view === 'article' ? (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-20">
           {detailLoading ? (
@@ -519,7 +540,21 @@ export default function App() {
         onOpenAll={() => navigate('/catalog')}
         onGoHome={resetAllFilters}
         onOpenPrivacy={() => navigate('/privacy-policy')}
+        onNavigatePage={(p) => navigate(p)}
+        onOpenCookieSettings={() => setCookieBannerOpen(true)}
         theme={theme}
+      />
+
+      <CookieConsentBanner
+        open={cookieBannerOpen}
+        onAcceptAll={() => {
+          try { localStorage.setItem('wg_cookie_consent', 'all'); } catch {}
+          setCookieBannerOpen(false);
+        }}
+        onNecessaryOnly={() => {
+          try { localStorage.setItem('wg_cookie_consent', 'necessary'); } catch {}
+          setCookieBannerOpen(false);
+        }}
       />
 
       {shareTarget && (

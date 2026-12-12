@@ -174,6 +174,78 @@ async def serve_sitemap(db: Session = Depends(get_db)):
     return Response(content=xml_body, media_type="application/xml")
 
 
+@app.get("/news-sitemap.xml", tags=["SEO"])
+async def serve_news_sitemap(db: Session = Depends(get_db)):
+    from datetime import datetime, timedelta
+    from xml.sax.saxutils import escape
+    base_url = settings.SITE_URL.rstrip("/")
+    cutoff = datetime.utcnow() - timedelta(hours=48)
+    recent = (
+        db.query(GameArticle)
+        .filter(GameArticle.status == "PUBLISHED", GameArticle.published_at >= cutoff)
+        .order_by(GameArticle.published_at.desc())
+        .limit(1000)
+        .all()
+    )
+    items = []
+    for art in recent:
+        pub = (art.published_at or art.created_at).strftime("%Y-%m-%dT%H:%M:%SZ")
+        items.append(
+            f"  <url>\n"
+            f"    <loc>{base_url}/article/{art.slug}</loc>\n"
+            f"    <news:news>\n"
+            f"      <news:publication><news:name>World Game</news:name><news:language>en</news:language></news:publication>\n"
+            f"      <news:publication_date>{pub}</news:publication_date>\n"
+            f"      <news:title>{escape(art.title or '')}</news:title>\n"
+            f"    </news:news>\n"
+            f"  </url>"
+        )
+    xml_body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">\n'
+        + "\n".join(items)
+        + "\n</urlset>"
+    )
+    return Response(content=xml_body, media_type="application/xml")
+
+
+@app.get("/rss.xml", tags=["SEO"])
+async def serve_rss(db: Session = Depends(get_db)):
+    from xml.sax.saxutils import escape
+    from email.utils import format_datetime
+    base_url = settings.SITE_URL.rstrip("/")
+    published = (
+        db.query(GameArticle)
+        .filter(GameArticle.status == "PUBLISHED")
+        .order_by(GameArticle.published_at.desc())
+        .limit(50)
+        .all()
+    )
+    items = []
+    for art in published:
+        dt = art.published_at or art.created_at
+        pub = format_datetime(dt) if dt else ""
+        desc = escape((getattr(art, "summary", None) or getattr(art, "excerpt", None) or art.title or "")[:400])
+        items.append(
+            f"  <item>\n"
+            f"    <title>{escape(art.title or '')}</title>\n"
+            f"    <link>{base_url}/article/{art.slug}</link>\n"
+            f"    <guid>{base_url}/article/{art.slug}</guid>\n"
+            f"    <pubDate>{pub}</pubDate>\n"
+            f"    <description>{desc}</description>\n"
+            f"  </item>"
+        )
+    xml_body = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0">\n<channel>\n'
+        f'  <title>World Game</title>\n  <link>{base_url}/</link>\n'
+        '  <description>Global gaming news, playbooks, releases, and esports coverage.</description>\n'
+        + "\n".join(items)
+        + "\n</channel>\n</rss>"
+    )
+    return Response(content=xml_body, media_type="application/rss+xml")
+
+
 @app.get("/llms.txt", tags=["AEO"])
 async def serve_llms_txt(request: Request, db: Session = Depends(get_db)):
     try:
@@ -307,6 +379,13 @@ if os.path.exists(dist_dir) and os.path.exists(assets_dir):
     @app.get("/admin", tags=["Frontend"])
     @app.get("/privacy", tags=["Frontend"])
     @app.get("/privacy-policy", tags=["Frontend"])
+    @app.get("/editorial-policy", tags=["Frontend"])
+    @app.get("/corrections", tags=["Frontend"])
+    @app.get("/terms", tags=["Frontend"])
+    @app.get("/disclaimer", tags=["Frontend"])
+    @app.get("/request-source", tags=["Frontend"])
+    @app.get("/grievance", tags=["Frontend"])
+    @app.get("/credits", tags=["Frontend"])
     @app.get("/article/{slug}", tags=["Frontend"])
     @app.get("/app/{full_path:path}", tags=["Frontend"])
     async def serve_react_app(full_path: str = "", slug: str = ""):

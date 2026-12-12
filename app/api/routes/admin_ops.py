@@ -273,6 +273,60 @@ def list_source_requests(_admin: str = Depends(require_admin)):
         db.close()
 
 
+_PUBLIC_SR_BUCKETS: Dict[str, List[float]] = {}
+
+
+class PublicSourceRequestCreate(BaseModel):
+    article_code_or_url: str
+    requester_name: str
+    requester_email: str
+    reason: str = ""
+
+
+@router.post("/public/source-request")
+def create_public_source_request(payload: PublicSourceRequestCreate, request: Request):
+    ip = (request.headers.get("cf-connecting-ip") or request.headers.get("x-forwarded-for") or (request.client.host if request.client else "unknown")).split(",")[0].strip()
+    now = time.time()
+    bucket = [t for t in _PUBLIC_SR_BUCKETS.get(ip, []) if now - t < 60]
+    if len(bucket) >= 5:
+        raise HTTPException(status_code=429, detail="Too many requests. Please wait a minute before trying again.")
+    bucket.append(now)
+    _PUBLIC_SR_BUCKETS[ip] = bucket
+
+    code_or_url = payload.article_code_or_url.strip()
+    if not code_or_url or not payload.requester_name.strip() or "@" not in payload.requester_email:
+        raise HTTPException(status_code=400, detail="Please enter an article code/URL, your name, and a valid email.")
+
+    _ensure_tables()
+    db = SessionLocal()
+    try:
+        art = None
+        if "/article/" in code_or_url:
+            slug_part = code_or_url.split("/article/")[-1].split("?")[0].strip("/")
+            if slug_part:
+                art = db.query(GameArticle).filter(GameArticle.slug == slug_part).first()
+        db.execute(
+            text("""
+                INSERT INTO admin_source_requests
+                (requester_name, requester_email, article_id, article_title, url, jurisdiction_or_region, notes, status)
+                VALUES (:name, :email, :aid, :atitle, :url, :jur, :notes, 'pending')
+            """),
+            {
+                "name": payload.requester_name.strip()[:160],
+                "email": payload.requester_email.strip()[:255],
+                "aid": art.id if art else None,
+                "atitle": art.title if art else code_or_url[:300],
+                "url": code_or_url[:500],
+                "jur": "Global",
+                "notes": payload.reason.strip()[:1000],
+            },
+        )
+        db.commit()
+        return {"ok": True, "message": "Source request received. Our editorial desk will email you the recorded sources."}
+    finally:
+        db.close()
+
+
 @router.post("/source-requests")
 def create_source_request(payload: SourceRequestCreate, _admin: str = Depends(require_admin)):
     _ensure_tables()

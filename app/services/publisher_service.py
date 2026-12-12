@@ -147,6 +147,14 @@ class PublisherService:
         cache_service.invalidate("feed:")
         cache_service.invalidate("stats:")
         cache_service.invalidate(f"article:slug:{article.slug}")
+        if article.status == "PUBLISHED":
+            try:
+                from app.config import get_settings
+                from app.services.indexnow_service import ping_indexnow
+                base = get_settings().SITE_URL.rstrip("/")
+                ping_indexnow(f"{base}/article/{article.slug}", base)
+            except Exception:
+                pass
 
         logger.info(f"[+] Article saved ({article_type}): '{article.title}' [Status: {article.status}, Score: {article.score}/10]")
         return article
