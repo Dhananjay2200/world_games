@@ -22,10 +22,12 @@ class StartAutomationRequest(BaseModel):
 @router.post("/start")
 async def start_automation(req: StartAutomationRequest, _admin: str = Depends(require_admin)):
     """Starts the continuous background article generator (target up to 200/day)."""
-    success = await SchedulerService.start_automation(interval_seconds=req.interval_seconds)
+    await SchedulerService.start_automation(interval_seconds=req.interval_seconds)
+    status_payload = get_automation_status()
     return {
-        "status": "success" if success else "failed",
+        "status": "success",
         "message": f"Autonomous generation daemon active (Interval: {req.interval_seconds}s).",
+        **status_payload,
     }
 
 
@@ -33,19 +35,21 @@ async def start_automation(req: StartAutomationRequest, _admin: str = Depends(re
 async def stop_automation(_admin: str = Depends(require_admin)):
     """Stops the continuous background article generator."""
     await SchedulerService.stop_automation()
+    status_payload = get_automation_status()
     return {
         "status": "success",
         "message": "Autonomous generation daemon paused.",
+        **status_payload,
     }
 
 
 @router.get("/status")
 def get_automation_status():
     """Returns live status of the continuous generator including daily quota and next run."""
-    running = SchedulerService.is_running()
     db = SessionLocal()
     try:
         state = db.query(AutomationState).first()
+        running = bool(state.is_running) if state else SchedulerService.is_running()
         daily_limit = int(state.daily_limit if state and state.daily_limit else 200)
         now_ist = datetime.now(IST)
         today_start_utc = datetime(now_ist.year, now_ist.month, now_ist.day, tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)

@@ -57,6 +57,7 @@ class SchedulerService:
         import os
         lock_path = "/tmp/worldgames_scheduler.lock" if os.name != "nt" else os.path.join(os.getenv("TEMP", "."), "worldgames_scheduler.lock")
         my_pid = os.getpid()
+        other_alive = False
         try:
             if os.path.exists(lock_path):
                 with open(lock_path, "r") as f:
@@ -64,12 +65,9 @@ class SchedulerService:
                 if old_pid and old_pid != my_pid:
                     try:
                         os.kill(old_pid, 0)
-                        logger.info(f"Scheduler already owned by worker PID {old_pid}.")
-                        return True
+                        other_alive = True
                     except OSError:
                         pass
-            with open(lock_path, "w") as f:
-                f.write(str(my_pid))
         except Exception:
             pass
 
@@ -92,6 +90,17 @@ class SchedulerService:
             db.commit()
         finally:
             db.close()
+
+        if other_alive:
+            logger.info("Scheduler DB marked running; leader worker will continue.")
+            cache_service.invalidate("stats:")
+            return True
+
+        try:
+            with open(lock_path, "w") as f:
+                f.write(str(my_pid))
+        except Exception:
+            pass
 
         _scheduler_task = asyncio.create_task(SchedulerService._worker_loop(interval_seconds))
         cache_service.invalidate("stats:")
@@ -175,14 +184,32 @@ class SchedulerService:
         return candidate
 
     @staticmethod
+    async def _sleep_checking_db(seconds: int) -> bool:
+        """Sleeps in 3s increments, returning False immediately if stopped in DB across workers."""
+        elapsed = 0
+        while elapsed < seconds and not _stop_event.is_set():
+            step = min(3, seconds - elapsed)
+            try:
+                await asyncio.wait_for(_stop_event.wait(), timeout=step)
+                return False
+            except asyncio.TimeoutError:
+                pass
+            elapsed += step
+            db_chk = SessionLocal()
+            try:
+                st = db_chk.query(AutomationState.is_running).first()
+                if st is not None and not st[0]:
+                    return False
+            finally:
+                db_chk.close()
+        return not _stop_event.is_set()
+
+    @staticmethod
     async def _worker_loop(interval_seconds: int):
         from app.graph.workflow import run_single_game_workflow
 
-        try:
-            await asyncio.wait_for(_stop_event.wait(), timeout=12)
+        if not await SchedulerService._sleep_checking_db(12):
             return
-        except asyncio.TimeoutError:
-            pass
 
         cycle_idx = 0
         while not _stop_event.is_set():
@@ -299,7 +326,5 @@ class SchedulerService:
             if _stop_event.is_set():
                 break
 
-            try:
-                await asyncio.wait_for(_stop_event.wait(), timeout=interval_seconds)
-            except asyncio.TimeoutError:
-                pass
+            if not await SchedulerService._sleep_checking_db(interval_seconds):
+                break
