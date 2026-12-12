@@ -58,6 +58,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   const [activeTab, setActiveTab] = useState('dashboard');
 
   const [articles, setArticles] = useState([]);
+  const [totalArticlesCount, setTotalArticlesCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [comments, setComments] = useState([]);
   const [trafficData, setTrafficData] = useState(null);
@@ -88,53 +89,57 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     try {
       const headers = { Authorization: `Bearer ${token}` };
 
-      const fetchAllArticles = async () => {
-        let all = [];
-        let offset = 0;
-        let total = 0;
-        while (true) {
-          const res = await fetch(apiUrl(`/api/v1/articles?limit=100&offset=${offset}`), { headers })
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null);
-          const rows = Array.isArray(res?.articles) ? res.articles : Array.isArray(res) ? res : [];
-          total = res?.total ?? all.length + rows.length;
-          all = all.concat(rows);
-          offset += rows.length;
-          if (rows.length === 0 || rows.length < 100 || all.length >= total) break;
-        }
+      const [firstRes, revRes, autoRes, cmts, traffic] = await Promise.all([
+        fetch(apiUrl('/api/v1/articles?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(apiUrl('/api/v1/publish/review-queue?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(apiUrl('/api/v1/automation/status'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        getAdminComments(token).catch(() => []),
+        getTrafficAnalytics(token, 30, 200).catch(() => null),
+      ]);
 
-        // Also fetch Held / IN_REVIEW articles from /api/v1/publish/review-queue
-        let revOffset = 0;
-        let revTotal = 0;
-        const reviewRows = [];
-        while (true) {
-          const revRes = await fetch(apiUrl(`/api/v1/publish/review-queue?limit=100&offset=${revOffset}`), { headers })
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null);
-          const batch = Array.isArray(revRes?.articles) ? revRes.articles : [];
-          revTotal = revRes?.total ?? reviewRows.length + batch.length;
-          reviewRows.push(...batch.map((item) => ({ ...item, status: item.status || 'IN_REVIEW' })));
-          revOffset += batch.length;
-          if (batch.length === 0 || batch.length < 100 || reviewRows.length >= revTotal) break;
-        }
+      const firstRows = Array.isArray(firstRes?.articles) ? firstRes.articles : Array.isArray(firstRes) ? firstRes : [];
+      const total = Number(firstRes?.total ?? firstRows.length);
+      const revRows = (Array.isArray(revRes?.articles) ? revRes.articles : []).map((item) => ({
+        ...item,
+        status: item.status || 'IN_REVIEW',
+      }));
+      if (total > 0) setTotalArticlesCount(total);
 
-        const byId = new Map();
-        for (const item of [...all, ...reviewRows]) {
+      const mergeItems = (existing, incoming) => {
+        const byId = new Map(existing.map((a) => [a.id, a]));
+        for (const item of incoming) {
           if (item && item.id != null) byId.set(item.id, item);
         }
         return Array.from(byId.values());
       };
 
-      const [allArts, autoRes, cmts, traffic] = await Promise.all([
-        fetchAllArticles(),
-        fetch(apiUrl('/api/v1/automation/status'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        getAdminComments(token).catch(() => []),
-        getTrafficAnalytics(token, 30, 200).catch(() => null),
-      ]);
-      setArticles(allArts);
+      setArticles((prev) => (silent ? mergeItems(prev, [...firstRows, ...revRows]) : mergeItems([], [...firstRows, ...revRows])));
       if (autoRes) setAutomationStatus(autoRes);
       setComments(Array.isArray(cmts) ? cmts : cmts?.comments || []);
       if (traffic) setTrafficData(traffic);
+
+      if (!silent && total > firstRows.length) {
+        (async () => {
+          const offsets = [];
+          for (let off = firstRows.length; off < Math.min(total, 5000); off += 100) {
+            offsets.push(off);
+          }
+          for (let i = 0; i < offsets.length; i += 4) {
+            const chunk = offsets.slice(i, i + 4);
+            const pages = await Promise.all(
+              chunk.map((off) =>
+                fetch(apiUrl(`/api/v1/articles?limit=100&offset=${off}`), { headers })
+                  .then((r) => (r.ok ? r.json() : null))
+                  .catch(() => null)
+              )
+            );
+            const batch = pages.flatMap((p) => (Array.isArray(p?.articles) ? p.articles : []));
+            if (batch.length) {
+              setArticles((prev) => mergeItems(prev, batch));
+            }
+          }
+        })();
+      }
     } finally {
       setLoading(false);
     }
@@ -285,7 +290,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
         ) : (
           <Suspense fallback={<BrandLoader label="Loading section…" className="py-16" />}>
             {activeTab === 'dashboard' ? (
-              <DashboardPage articles={articles} trafficData={trafficData} automationStatus={automationStatus} />
+              <DashboardPage articles={articles} totalArticlesCount={totalArticlesCount} trafficData={trafficData} automationStatus={automationStatus} />
             ) : activeTab === 'articles' ? (
               <ArticlesPage
                 articles={articles}

@@ -58,7 +58,7 @@ const NextPublishCountdown = React.memo(function NextPublishCountdown({ automati
   return <>{`${m}m ${String(s).padStart(2, '0')}s`}</>;
 });
 
-export default React.memo(function DashboardPage({ articles = [], trafficData = null, automationStatus = null }) {
+export default React.memo(function DashboardPage({ articles = [], totalArticlesCount = 0, trafficData = null, automationStatus = null }) {
   const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
 
   const publishedToday = useMemo(() => {
@@ -77,8 +77,10 @@ export default React.memo(function DashboardPage({ articles = [], trafficData = 
   const totalVisitors = trafficData?.total_visits_all_time ?? trafficData?.total_visits ?? visitorsToday;
   const avgReadSec = trafficData?.summary?.avg_duration_seconds ?? 154;
 
+  const totalWritten = Math.max(articles.length, Number(totalArticlesCount || 0));
+
   const kpis = [
-    { label: 'Total articles written', value: articles.length.toLocaleString(), icon: FileText, tone: 'text-[#A3E635]' },
+    { label: 'Total articles written', value: totalWritten.toLocaleString(), icon: FileText, tone: 'text-[#A3E635]' },
     { label: 'Published today', value: `${publishedToday} / 200`, icon: CheckCircle2, tone: 'text-[#A3E635]' },
     { label: 'Ready buffer', value: readyBuffer, icon: Layers, tone: 'text-[#7C3AED]' },
     { label: 'Pass rate (24h)', value: `${passRate}%`, icon: Activity, tone: 'text-[#A3E635]' },
