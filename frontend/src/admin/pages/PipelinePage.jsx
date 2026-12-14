@@ -12,7 +12,7 @@ const TABS = [
   { id: 'dedup', label: 'De-dup report' },
 ];
 
-export default function PipelinePage({ articles, automationStatus, onToggleAutopilot, onTriggerSingle, toggling }) {
+export default function PipelinePage({ categoryPanel, articles, automationStatus, onToggleAutopilot, onTriggerSingle, toggling }) {
   const [tab, setTab] = useState('live');
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState([]);
@@ -31,8 +31,6 @@ export default function PipelinePage({ articles, automationStatus, onToggleAutop
     setProviders((await res.json()).providers);
     return 'Checked ' + new Date().toLocaleTimeString();
   };
-  const matrix = new Map();
-  for (const article of articles) matrix.set(article.category, (matrix.get(article.category) || 0) + 1);
   const [notice, setNotice] = useState('');
   const isRunning = Boolean(automationStatus?.is_running);
 
@@ -96,10 +94,7 @@ export default function PipelinePage({ articles, automationStatus, onToggleAutop
           <button disabled={busy} className="bg-[#7C3AED] p-3 rounded-lg text-white" onClick={() => run(check)}>Check live providers</button>
           {providers.map(p => <div key={p.name} className="wg-surface p-3 flex justify-between gap-3"><span>{p.name}</span><strong>{p.status}</strong></div>)}
         </>}
-        {tab === 'matrix' && <>
-          <h2>Articles by category</h2>
-          {[...matrix].map(([name, n]) => <div className="wg-surface p-3 flex justify-between" key={name}><span>{name}</span><strong>{n}</strong></div>)}
-        </>}
+        {tab === 'matrix' && categoryPanel}
       </section>
       {tab === 'dedup' && <MediaPage duplicatesOnly />}
     </div>
