@@ -1,5 +1,6 @@
-﻿"""Server-only GA4 reporting using read-only service account credentials."""
+"""Server-only GA4 reporting using read-only service account credentials."""
 from datetime import date
+import json
 import re
 
 from fastapi import HTTPException
@@ -42,8 +43,12 @@ def report(days: int, start: str = "", end: str = "", *, detailed: bool = False)
         return {key: int(values[i]["value"]) if rows else 0 for i, key in enumerate(metrics)}
 
     try:
-        credentials, _ = google.auth.load_credentials_from_file(
-            path, scopes=["https://www.googleapis.com/auth/analytics.readonly"])
+        with open(path, "r", encoding="utf-8") as f:
+            cred_info = json.load(f)
+        if isinstance(cred_info, dict) and not cred_info.get("type") and cred_info.get("refresh_token") and cred_info.get("client_id"):
+            cred_info["type"] = "authorized_user"
+        credentials, _ = google.auth.load_credentials_from_dict(
+            cred_info, scopes=["https://www.googleapis.com/auth/analytics.readonly"])
         with AuthorizedSession(credentials) as session:
             totals = fetch(session, "runReport", ["activeUsers", "sessions", "screenPageViews"],
                            dateRanges=[{"startDate": start, "endDate": end}])
