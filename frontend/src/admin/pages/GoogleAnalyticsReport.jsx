@@ -1,4 +1,5 @@
 ﻿import React, { useEffect, useState } from 'react';
+import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiUrl } from '../../config';
 
 const metrics = [
@@ -8,7 +9,7 @@ const metrics = [
   ['screenPageViews', 'Views'],
 ];
 
-export default function GoogleAnalyticsReport({ days, fromDate, toDate }) {
+export default function GoogleAnalyticsReport({ days, fromDate = '', toDate = '', compact = false }) {
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -22,7 +23,7 @@ export default function GoogleAnalyticsReport({ days, fromDate, toDate }) {
     async function load() {
       try {
         const token = localStorage.getItem('worldgames_admin_token');
-        const query = new URLSearchParams({ days, start: fromDate, end: toDate });
+        const query = new URLSearchParams({ days, detailed: !compact, start: fromDate, end: toDate });
         const response = await fetch(apiUrl('/api/v1/admin-ops/ga4?' + query), {
           headers: { Authorization: 'Bearer ' + token },
           signal: controller.signal,
@@ -37,14 +38,14 @@ export default function GoogleAnalyticsReport({ days, fromDate, toDate }) {
     }
     load();
     return () => controller.abort();
-  }, [days, fromDate, toDate, partial, refresh]);
+  }, [days, fromDate, toDate, partial, refresh, compact]);
 
   return (
     <section className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4 space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="font-display text-base font-bold">Google Analytics 4</h2>
-          <p className="text-xs text-[var(--wg-muted)]">Realtime activity and selected period in the GA4 property time zone</p>
+          <p className="text-xs text-[var(--wg-muted)]">{compact ? 'Last 30 days' : 'Selected dates'} in the GA4 property time zone</p>
         </div>
         <button type="button" disabled={partial || (!result && !error)} onClick={() => setRefresh(n => n + 1)}
           className="border border-[var(--wg-border)] rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50">Refresh</button>
@@ -59,6 +60,7 @@ export default function GoogleAnalyticsReport({ days, fromDate, toDate }) {
           ))}
         </dl>
       ) : <p role="status" className="text-sm">{partial ? 'Select both dates.' : error || 'Loading GA4 report...'}</p>}
+      {result && !compact && <Breakdown data={result} />}
       <details className="text-xs text-[var(--wg-muted)]">
         <summary className="cursor-pointer font-semibold">Connect Google Analytics</summary>
         <ol className="list-decimal pl-5 mt-2 space-y-1">
@@ -69,5 +71,68 @@ export default function GoogleAnalyticsReport({ days, fromDate, toDate }) {
         </ol>
       </details>
     </section>
+  );
+}
+const groups = [
+  ['sessionSourceMedium', 'Source / medium', 'Sessions'],
+  ['pagePath', 'Top pages', 'Views'],
+  ['country', 'Countries', 'Active users'],
+  ['deviceCategory', 'Devices', 'Active users'],
+];
+
+function Breakdown({ data }) {
+  const days = data.date.map(row => ({
+    ...row, name: row.name.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
+  }));
+  function download() {
+    const rows = [['Report', 'Name', 'Metric', 'Value']];
+    for (const [key, label] of metrics) rows.push(['Summary', label, label, data[key]]);
+    for (const [key, label, metric] of [...groups, ['date', 'Daily views', 'Views']]) {
+      for (const row of data[key]) rows.push([label, row.name, metric, row.value]);
+    }
+    const quote = value => '"' + String(value).replace(/^([=+@\-\t\r])/, "'$1").replaceAll('"', '""') + '"';
+    const csv = rows.map(row => row.map(quote).join(',')).join('\r\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    link.download = 'world-game-ga4.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  return (
+    <>
+      <div className="flex items-center justify-between pt-3 border-t border-[var(--wg-border)]">
+        <h3 className="text-sm font-bold">Daily views</h3>
+        <button className="text-xs font-semibold rounded-lg border border-[var(--wg-border)] px-3 py-2" onClick={download}>Download CSV</button>
+      </div>
+      {days.length ? (
+        <div className="h-48">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={days}>
+              <XAxis dataKey="name" minTickGap={24} tick={{ fontSize: 11, fill: '#929bb0' }} />
+              <YAxis allowDecimals={false} width={44} tick={{ fontSize: 11, fill: '#929bb0' }} />
+              <Tooltip contentStyle={{ background: 'var(--wg-surface)', borderRadius: 10 }} />
+              <Bar dataKey="value" name="Views" fill="#8B5CF6" maxBarSize={48} radius={[4,4,0,0]} isAnimationActive={false} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      ) : <p className="text-xs">GA4 returned no views for these dates.</p>}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {groups.map(([key, title, unit]) => (
+          <section key={key} className="min-w-0 rounded-xl bg-[var(--wg-input-bg)] p-4">
+            <div className="flex justify-between items-baseline mb-2">
+              <h3 className="text-sm font-bold">{title}</h3>
+              <span className="text-xs text-[var(--wg-muted)]">{unit}</span>
+            </div>
+            {data[key].length === 0 && <p className="text-xs">No data for this period</p>}
+            {data[key].map(row => (
+              <div key={row.name} className="flex justify-between gap-4 py-2 text-xs border-t border-[var(--wg-border)]">
+                <span className="truncate" title={row.name}>{row.name}</span>
+                <strong className="tabular-nums">{row.value.toLocaleString()}</strong>
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
+    </>
   );
 }

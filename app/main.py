@@ -15,12 +15,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database.session import get_db, init_models
 from app.database.models import GameArticle
-from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news, engagement, analytics, admin_ops
-from app.api.routes.analytics import (
-    classify_traffic_source,
-    detect_location,
-    record_traffic_event,
-)
+from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news, engagement, admin_ops
+from app.crawlers import classify_crawler
 from app.utils.logging import logger
 
 settings = get_settings()
@@ -77,7 +73,6 @@ app.include_router(automation.router, prefix=API_V1_PREFIX)
 app.include_router(auth.router, prefix=API_V1_PREFIX)
 app.include_router(news.router, prefix=API_V1_PREFIX)
 app.include_router(engagement.router, prefix=API_V1_PREFIX)
-app.include_router(analytics.router, prefix=API_V1_PREFIX)
 app.include_router(admin_ops.router, prefix=API_V1_PREFIX)
 
 
@@ -88,7 +83,7 @@ SEARCH_BOTS = ("Googlebot", "Bingbot", "DuckDuckBot", "Applebot", "YandexBot")
 async def block_crawlers(request: Request, call_next):
     if request.url.path != "/robots.txt":
         ua = request.headers.get("user-agent", "")
-        name, kind = classify_traffic_source(user_agent=ua)
+        name, kind = classify_crawler(ua)
         if kind in ("ai_crawler", "search_crawler"):
             allowed = name in SEARCH_BOTS and await run_in_threadpool(admin_ops.search_bots_allowed)
             if not allowed:
@@ -207,16 +202,6 @@ async def serve_rss(db: Session = Depends(get_db)):
 
 @app.get("/llms.txt", tags=["AEO"])
 async def serve_llms_txt(request: Request, db: Session = Depends(get_db)):
-    try:
-        record_traffic_event(
-            db=db,
-            path="/llms.txt",
-            referrer=request.headers.get("referer", ""),
-            user_agent=request.headers.get("user-agent", ""),
-            location=detect_location(request),
-        )
-    except Exception:
-        pass
     base_url = settings.SITE_URL.rstrip("/")
     published = (
         db.query(GameArticle)
@@ -247,16 +232,6 @@ async def serve_llms_txt(request: Request, db: Session = Depends(get_db)):
 
 @app.get("/llms-full.txt", tags=["AEO"])
 async def serve_llms_full_txt(request: Request, db: Session = Depends(get_db)):
-    try:
-        record_traffic_event(
-            db=db,
-            path="/llms-full.txt",
-            referrer=request.headers.get("referer", ""),
-            user_agent=request.headers.get("user-agent", ""),
-            location=detect_location(request),
-        )
-    except Exception:
-        pass
     base_url = settings.SITE_URL.rstrip("/")
     published = (
         db.query(GameArticle)

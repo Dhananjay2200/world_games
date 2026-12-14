@@ -9,7 +9,7 @@ from google.auth.transport.requests import AuthorizedSession
 from app.config import get_settings
 
 
-def report(days: int, start: str = "", end: str = ""):
+def report(days: int, start: str = "", end: str = "", *, detailed: bool = False):
     settings = get_settings()
     property_id = settings.GA4_PROPERTY_ID.strip()
     path = settings.GOOGLE_APPLICATION_CREDENTIALS.strip()
@@ -26,16 +26,18 @@ def report(days: int, start: str = "", end: str = ""):
 
     base = f"https://analyticsdata.googleapis.com/v1beta/properties/{property_id}:"
 
-    def fetch(session, method, metrics, **options):
-        response = session.post(base + method, timeout=12, json={
-            "metrics": [{"name": metric} for metric in metrics], **options
-        })
+    def request(session, method, payload):
+        response = session.post(base + method, timeout=12, json=payload)
         if response.status_code in (401, 403):
             raise HTTPException(403, "Check GA4 Viewer access and enable the Google Analytics Data API.")
         if response.status_code == 429:
             raise HTTPException(429, "Google Analytics quota reached. Try again later.")
         response.raise_for_status()
-        rows = response.json().get("rows", [])
+        return response.json()
+
+    def fetch(session, method, metrics, **options):
+        data = request(session, method, {"metrics": [{"name": m} for m in metrics], **options})
+        rows = data.get("rows", [])
         values = rows[0]["metricValues"] if rows else []
         return {key: int(values[i]["value"]) if rows else 0 for i, key in enumerate(metrics)}
 
@@ -46,7 +48,34 @@ def report(days: int, start: str = "", end: str = ""):
             totals = fetch(session, "runReport", ["activeUsers", "sessions", "screenPageViews"],
                            dateRanges=[{"startDate": start, "endDate": end}])
             live = fetch(session, "runRealtimeReport", ["activeUsers"])
-            return {**totals, "liveUsers": live["activeUsers"]}
+            result = {**totals, "liveUsers": live["activeUsers"]}
+            if detailed:
+                specs = [
+                    ("date", "screenPageViews"),
+                    ("sessionSourceMedium", "sessions"),
+                    ("pagePath", "screenPageViews"),
+                    ("country", "activeUsers"),
+                    ("deviceCategory", "activeUsers"),
+                ]
+                requests = []
+                for dimension, metric in specs:
+                    timeline = dimension == "date"
+                    requests.append({
+                        "dateRanges": [{"startDate": start, "endDate": end}],
+                        "dimensions": [{"name": dimension}],
+                        "metrics": [{"name": metric}],
+                        "orderBys": [{"dimension": {"dimensionName": dimension}}] if timeline
+                                    else [{"metric": {"metricName": metric}, "desc": True}],
+                        "limit": "100000" if timeline else "10",
+                    })
+                reports = request(session, "batchRunReports", {"requests": requests})["reports"]
+                for (dimension, _), data in zip(specs, reports, strict=True):
+                    result[dimension] = [
+                        {"name": row["dimensionValues"][0]["value"],
+                         "value": int(row["metricValues"][0]["value"])}
+                        for row in data.get("rows", [])
+                    ]
+            return result
     except HTTPException:
         raise
     except (OSError, ValueError, KeyError):

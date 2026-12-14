@@ -1,24 +1,19 @@
+import GoogleAnalyticsReport from './GoogleAnalyticsReport';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, Eye, FileText, Key, Layers } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, FileText, Key, Layers } from 'lucide-react';
 import { adminMockService } from '../api/adminMockService';
 import { apiUrl } from '../../config';
 
-const DONUT_COLORS = ['#7C3AED', '#A3E635', '#38BDF8', '#C084FC', '#8A91A8'];
 
 const NextPublishCountdown = React.memo(function NextPublishCountdown({ automationStatus, publishedToday = 0 }) {
   const [countdown, setCountdown] = useState(null);
@@ -59,7 +54,7 @@ const NextPublishCountdown = React.memo(function NextPublishCountdown({ automati
   return <>{`${m}m ${String(s).padStart(2, '0')}s`}</>;
 });
 
-export default React.memo(function DashboardPage({ articles = [], totalArticlesCount = 0, trafficError, trafficData = null, automationStatus = null }) {
+export default React.memo(function DashboardPage({ articles = [], totalArticlesCount = 0, automationStatus = null }) {
   const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
   const [envProviders, setEnvProviders] = useState([]);
 
@@ -113,10 +108,6 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
   const readyBuffer = articles.filter((a) => a.status === 'READY').length;
   const totalPublished = articles.filter((a) => a.status === 'PUBLISHED').length;
   const passRate = articles.length ? Math.round(((totalPublished + readyBuffer) / articles.length) * 100) : 88;
-  const visitorsToday = trafficData?.today_visits ?? trafficData?.summary?.total_visits ?? trafficData?.total_visits ?? 0;
-  const totalVisitors = trafficData?.total_visits_all_time ?? trafficData?.total_visits ?? visitorsToday;
-  const avgReadSec = trafficData?.summary?.avg_duration_seconds ?? 0;
-
   const totalWritten = Math.max(articles.length, Number(totalArticlesCount || 0));
 
   const kpis = [
@@ -125,22 +116,8 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
     { label: 'Ready buffer', value: readyBuffer, icon: Layers, tone: 'text-[#7C3AED]' },
     { label: 'Pass rate (24h)', value: `${passRate}%`, icon: Activity, tone: 'text-[#A3E635]' },
     { label: 'Next publish', value: <NextPublishCountdown automationStatus={automationStatus} publishedToday={publishedToday} />, icon: Clock, tone: 'text-[#7C3AED]' },
-    { label: 'Visits today', value: visitorsToday.toLocaleString(), icon: Eye, tone: 'text-[#7C3AED]' },
-    { label: 'Total visits', value: totalVisitors.toLocaleString(), icon: Eye, tone: 'text-[#A3E635]' },
-    { label: 'Sessions (5 min)', value: trafficData?.active_sessions ?? 0, icon: Activity, tone: 'text-[#A3E635]' },
-    { label: 'Avg read time', value: `${Math.floor(avgReadSec / 60)}m ${avgReadSec % 60}s`, icon: Clock, tone: 'text-[#7C3AED]' },
     { label: 'API checks passed', value: envProviders.length ? `${healthyCount} / ${envProviders.length}` : '—', icon: Key, tone: 'text-[#A3E635]' },
   ];
-
-  const trafficSeries = trafficData?.daily_visits ?? [];
-
-  const sourcesDonut = useMemo(() => {
-    const sources = Array.isArray(trafficData?.sources) ? trafficData.sources : [];
-    if (sources.length > 0) {
-      return sources.slice(0, 5).map((s) => ({ name: s.source_name || s.source || s.name || 'Direct', value: s.count ?? s.visits ?? 0 }));
-    }
-    return [];
-  }, [trafficData]);
 
   const topArticles = useMemo(
     () => [...articles].filter((a) => a.status === 'PUBLISHED').sort((a, b) => (b.likes_count || 0) - (a.likes_count || 0)).slice(0, 10),
@@ -169,6 +146,8 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
         })}
       </div>
 
+      <GoogleAnalyticsReport days={30} compact />
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
           <h2 className="font-display text-sm font-bold mb-1">24h Publish Timeline</h2>
@@ -184,52 +163,6 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
                 <Bar isAnimationActive={false} dataKey="published" fill="#7C3AED" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
-          <h2 className="font-display text-sm font-bold mb-1">Traffic Trend (14 Days)</h2>
-          <p className="text-xs text-[var(--wg-muted)] mb-4">Reader sessions & organic arrivals</p>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%" debounce={150}>
-              <LineChart data={trafficSeries}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(138,145,168,0.16)" />
-                <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#8A91A8' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#8A91A8' }} />
-                <Tooltip />
-                <Line isAnimationActive={false} type="monotone" dataKey="visits" stroke="#7C3AED" strokeWidth={2.5} dot={{ r: 3, fill: '#A3E635' }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
-          <h2 className="font-display text-sm font-bold mb-3">Traffic Sources</h2>
-          <div className="h-52">
-            <ResponsiveContainer width="100%" height="100%" debounce={150}>
-              <PieChart>
-                <Pie isAnimationActive={false} data={sourcesDonut} dataKey="value" nameKey="name" innerRadius={48} outerRadius={78} paddingAngle={2}>
-                  {sourcesDonut.map((_, idx) => (
-                    <Cell key={idx} fill={DONUT_COLORS[idx % DONUT_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="mt-2 space-y-1 text-xs">
-            {!sourcesDonut.length && <p>{trafficError ? 'Traffic unavailable' : trafficData ? 'No reader visits' : 'Loading traffic...'}</p>}
-            {sourcesDonut.map((s, i) => (
-              <div key={`${s.name}-${i}`} className="flex items-center justify-between">
-                <span className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: DONUT_COLORS[i % DONUT_COLORS.length] }} />
-                  {s.name}
-                </span>
-                <span className="font-semibold">{s.value}</span>
-              </div>
-            ))}
           </div>
         </div>
 

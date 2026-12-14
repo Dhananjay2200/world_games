@@ -12,6 +12,7 @@ from sqlalchemy import desc, func
 from app.database.models import GameTopic, GameArticle, QualityEvaluation, AutomationState
 from app.services.cache_service import cache_service
 from app.utils.logging import logger
+from app.services.image_identity import reserve_image
 
 
 def serialize_article(article: GameArticle, include_content: bool = True) -> Dict[str, Any]:
@@ -101,6 +102,7 @@ class PublisherService:
 
         # 3. Create Article Row
         # If it's a NEWS article, we ALWAYS add a brand-new row so old playbooks are preserved
+        image_data = reserve_image(self.db, image_data)
         article = GameArticle(
             topic_id=topic.id,
             article_type=article_type,
@@ -115,6 +117,7 @@ class PublisherService:
             score=score,
             status=status,
             primary_image_url=image_data.get("image_url"),
+            image_hash=image_data.get("image_hash"),
             image_caption=image_data.get("caption"),
             image_attribution=image_data.get("attribution"),
             image_license=image_data.get("license"),

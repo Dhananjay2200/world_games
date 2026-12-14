@@ -10,6 +10,7 @@ from app.services.research_service import ResearchService
 from app.services.writer_service import WriterService
 from app.services.seo_service import SEOService
 from app.services.image_service import ImageService
+from app.services.image_identity import ImageIndex
 from app.services.evaluator_service import EvaluatorService
 from app.services.publisher_service import PublisherService
 from app.services.espn_news_service import ESPNNewsService
@@ -190,7 +191,12 @@ async def image_node(state: WorldGamesState) -> Dict[str, Any]:
     logger.info("[Workflow] Node 6: Discovering Media & Images...")
     topic = state["topic"]
     service = ImageService()
-    image_data = await service.get_permitted_image(topic["name"], topic["category"])
+    with SessionLocal() as db:
+        used = ImageIndex.load(db)
+    headline = None
+    if state.get("article_type") == "NEWS":
+        headline = state.get("news_angle") or state.get("article", {}).get("title")
+    image_data = await service.get_permitted_image(topic["name"], topic["category"], used, headline)
     return {"image": image_data}
 
 

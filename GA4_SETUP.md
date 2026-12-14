@@ -5,7 +5,7 @@
 1. In [Google Analytics](https://analytics.google.com/), create or select the World Game property. In Admin > Data streams, add a Web stream for https://worldgame.in or open the existing stream.
 2. Copy the stream Measurement ID beginning with G-. Under Enhanced measurement > Settings > Page views > Show advanced settings, disable page changes based on browser history events. World Game sends its own page_view when the public route changes. Avoid adding another Google tag for the same stream.
 3. After deploying the app, open World Game Admin > Settings > Integrations. Confirm the default G-V7FQSL5REQ or enter your own stream ID and save. Clear this field and save to disable the tag on subsequent page loads.
-4. Open a new private window without an ad blocker. Accept All, open a story and check Reports > Realtime in Google Analytics. Choosing Necessary Only keeps GA4 disabled. The existing World Game traffic counters are separate.
+4. Open a new private window without an ad blocker. Accept All, open a story and check Reports > Realtime in Google Analytics. Choosing Necessary Only keeps GA4 disabled. GA4 is the only visitor analytics source. No local visit events are recorded.
 
 ## Show Google reports in World Game Admin
 

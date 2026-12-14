@@ -22,7 +22,6 @@ import {
   getAdminComments,
   setCommentVisibility,
   deleteAdminComment,
-  getTrafficAnalytics,
 } from '../services/api';
 
 const ADMIN_SESSION_TTL_MS = 15 * 24 * 60 * 60 * 1000;
@@ -61,7 +60,6 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   const [totalArticlesCount, setTotalArticlesCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [comments, setComments] = useState([]);
-  const [trafficData, setTrafficData] = useState(null);
   const [automationStatus, setAutomationStatus] = useState(null);
   const [toggling, setToggling] = useState(false);
   const [previewArticle, setPreviewArticle] = useState(null);
@@ -82,39 +80,6 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     const t = setInterval(() => setLockSeconds((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(t);
   }, [lockSeconds > 0]);
-
-  const [trafficRange, setTrafficRange] = useState({ days: 30 });
-  const [trafficRefresh, setTrafficRefresh] = useState(0);
-  const [trafficError, setTrafficError] = useState(false);
-  useEffect(() => {
-    if (activeTab !== 'analytics') setTrafficRange({ days: 30 });
-  }, [activeTab]);
-
-  useEffect(() => {
-    setTrafficData(null);
-    setTrafficError(false);
-    if (!token || !['analytics', 'dashboard'].includes(activeTab)) return;
-    let cancelled = false;
-    let timer;
-    const load = async () => {
-      try {
-        const { days, start, end } = trafficRange;
-        const data = await getTrafficAnalytics(token, days, 200, start, end);
-        if (!cancelled) {
-          setTrafficData(data);
-          setTrafficError(false);
-        }
-      } catch {
-        if (!cancelled) {
-          setTrafficData(null);
-          setTrafficError(true);
-        }
-      }
-      if (!cancelled) timer = setTimeout(load, 25000);
-    };
-    load();
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [token, activeTab, trafficRange, trafficRefresh]);
 
   const loadAll = useCallback(async ({ silent = false } = {}) => {
     if (!token) return;
@@ -321,7 +286,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
         ) : (
           <Suspense fallback={<BrandLoader label="Loading section…" className="py-16" />}>
             {activeTab === 'dashboard' ? (
-              <DashboardPage trafficError={trafficError} articles={articles} totalArticlesCount={totalArticlesCount} trafficData={trafficData} automationStatus={automationStatus} />
+              <DashboardPage articles={articles} totalArticlesCount={totalArticlesCount} automationStatus={automationStatus} />
             ) : activeTab === 'articles' ? (
               <ArticlesPage
                 articles={articles}
@@ -400,7 +365,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
             ) : activeTab === 'categories' ? (
               <CategoriesPage initialCategories={categories} />
             ) : activeTab === 'media' ? (
-              <MediaPage articles={articles} />
+              <MediaPage />
             ) : activeTab === 'pipeline' ? (
               <PipelinePage
                 automationStatus={automationStatus}
@@ -437,14 +402,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 }}
               />
             ) : activeTab === 'analytics' ? (
-              <AnalyticsPage
-                trafficData={trafficData}
-                articles={articles}
-                trafficError={trafficError}
-                onRefresh={() => setTrafficRefresh(n => n + 1)}
-                onDaysChange={days => setTrafficRange({ days })}
-                onDateRangeChange={(start, end) => setTrafficRange({ days: 3650, start, end })}
-              />
+              <AnalyticsPage />
             ) : activeTab === 'sources' ? (
               <SourceRequestsPage token={token} articles={articles} />
             ) : activeTab === 'settings' ? (

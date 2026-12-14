@@ -1,3 +1,4 @@
+import MediaPage from './MediaPage';
 import React, { useState } from 'react';
 import { Pause, Play, RefreshCw } from 'lucide-react';
 import { adminMockService } from '../api/adminMockService';
@@ -140,22 +141,7 @@ export default function PipelinePage({ automationStatus, onToggleAutopilot, onTr
         </div>
       )}
 
-      {tab === 'dedup' && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-          {[
-            { label: 'L1 Source Dropped', value: data.dedupReport.l1Dropped },
-            { label: 'L2 Story Dropped', value: data.dedupReport.l2Dropped },
-            { label: 'L3 Rewritten', value: data.dedupReport.l3Rewritten },
-            { label: 'L4 Slug Fixed', value: data.dedupReport.l4SlugFixed },
-            { label: 'Near-Dupes Live', value: data.dedupReport.publishedPairsAboveThreshold },
-          ].map((st) => (
-            <div key={st.label} className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4">
-              <p className="text-xs text-[var(--wg-muted)]">{st.label}</p>
-              <p className="mt-1 font-display text-2xl font-bold">{st.value}</p>
-            </div>
-          ))}
-        </div>
-      )}
+      {tab === 'dedup' && <MediaPage duplicatesOnly />}
     </div>
   );
 }

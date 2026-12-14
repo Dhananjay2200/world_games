@@ -85,26 +85,6 @@ export const adminMockService = {
     return list;
   },
 
-  getMediaItems(articles = []) {
-    const saved = readStore('media', null);
-    if (Array.isArray(saved) && saved.length > 0) return saved;
-    const licences = ['Pixabay', 'Pexels', 'AI', 'Own'];
-    const seeded = articles.slice(0, 24).map((a, idx) => ({
-      id: `wg-media-${a.id || idx}`,
-      url: a.primary_image_url || '/brand/png/og-default-1200x630.png',
-      alt: a.title || 'World Game visual',
-      licence: licences[idx % licences.length],
-      usageCount: (idx % 3) + 1,
-    }));
-    writeStore('media', seeded);
-    return seeded;
-  },
-
-  saveMediaItems(items) {
-    writeStore('media', items);
-    return items;
-  },
-
   getPipelineData() {
     return {
       live: [
@@ -128,13 +108,6 @@ export const adminMockService = {
         { angle: 'System requirements & settings', open: 840, used: 132 },
         { angle: 'Popular in India', open: 690, used: 95 },
       ],
-      dedupReport: {
-        l1Dropped: 41,
-        l2Dropped: 17,
-        l3Rewritten: 3,
-        l4SlugFixed: 1,
-        publishedPairsAboveThreshold: 0,
-      },
     };
   },
 

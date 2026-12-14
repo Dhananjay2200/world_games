@@ -1,28 +1,79 @@
-import React from 'react';
-import { Image as ImageIcon } from 'lucide-react';
-import { adminMockService } from '../api/adminMockService';
+﻿import React, { useEffect, useState } from 'react';
+import { apiUrl } from '../../config';
 
-export default function MediaPage({ articles = [] }) {
-  const items = adminMockService.getMediaItems(articles);
+export default function MediaPage({ duplicatesOnly = false }) {
+  const [filter, setFilter] = useState(duplicatesOnly);
+  const [reload, setReload] = useState(0);
+  const [report, setReport] = useState(null);
+  const [error, setError] = useState(false);
 
-  if (items.length === 0) {
-    return (
-      <div className="wg-surface p-10 text-center">
-        <ImageIcon className="w-7 h-7 mx-auto mb-2 text-[var(--wg-muted)]" />
-        <p className="text-sm font-semibold text-[var(--wg-text)]">No media images available</p>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      setError(false);
+      setReport(null);
+      try {
+        const token = localStorage.getItem('worldgames_admin_token');
+        const res = await fetch(apiUrl('/api/v1/admin-ops/image-usage'), {
+          signal: controller.signal, cache: 'no-store',
+          headers: { Authorization: 'Bearer ' + token },
+        });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!controller.signal.aborted) setReport(data);
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [reload]);
 
+  const items = report?.items.filter(item => !filter || item.ids.length > 1) || [];
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-      {items.map((m) => (
-        <div key={m.id} className="wg-surface overflow-hidden">
-          <div className="aspect-video bg-[var(--wg-void)]">
-            <img src={m.url} alt={m.alt || 'World Game media'} loading="lazy" className="w-full h-full object-cover" />
-          </div>
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-bold">Published images</h2>
+        <div className="flex items-center gap-4 text-xs font-semibold">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={filter} onChange={e => setFilter(e.target.checked)} />
+            Reused only
+          </label>
+          <button className="rounded-lg border border-[var(--wg-border)] px-3 py-2" onClick={() => setReload(n => n + 1)}>Refresh</button>
         </div>
-      ))}
-    </div>
+      </div>
+      {!report ? <p role="status">{error ? 'Unable to load image usage.' : 'Checking published images...'}</p> : <>
+        <dl className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+          {[
+            ['Articles', report.total], ['Distinct images', report.items.length],
+            ['Reused images', report.reused], ['Extra uses', report.duplicates], ['Missing', report.missing.length],
+          ].map(([label, value]) => (
+            <div key={label} className="wg-surface p-4">
+              <dt className="text-xs text-[var(--wg-muted)]">{label}</dt>
+              <dd className="font-display text-2xl font-bold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-[var(--wg-muted)]">Compared image URLs and available visual fingerprints. {report.hashed} articles have fingerprints.</p>
+        {!items.length && <p className="text-sm">{filter ? 'No reused images found.' : 'No published images.'}</p>}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {items.map(m => (
+            <article key={m.ids[0]} className="wg-surface overflow-hidden">
+              <img src={m.url} alt={m.title} loading="lazy" className="aspect-video w-full object-cover" />
+              <div className="p-3 space-y-2 text-xs">
+                <strong className={m.ids.length > 1 ? 'text-amber-500' : ''}>{m.ids.length} {m.ids.length === 1 ? 'article' : 'articles'}</strong>
+                <p className="line-clamp-2">{m.title}</p>
+                <p className="text-[var(--wg-muted)] break-words">{m.license || 'License unavailable'}</p>
+                <details>
+                  <summary className="cursor-pointer">Attribution and article IDs</summary>
+                  <p className="break-all mt-2">{m.credit || 'Attribution unavailable'}</p>
+                  <p className="mt-2">{m.ids.join(', ')}</p>
+                </details>
+              </div>
+            </article>
+          ))}
+        </div>
+      </>}
+    </section>
   );
 }

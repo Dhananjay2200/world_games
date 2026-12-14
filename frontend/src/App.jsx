@@ -8,7 +8,6 @@ import {
   fetchSystemStats,
   likeArticle,
   unlikeArticle,
-  trackVisit,
   getReaderSession,
   logoutReader,
 } from './services/api';
@@ -54,15 +53,6 @@ function parseRoute(pathname) {
     return { view: 'article', slug };
   }
   return { view: 'home', slug: null };
-}
-
-function getSessionId() {
-  let sid = sessionStorage.getItem('wg_session_id');
-  if (!sid) {
-    sid = `wg_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
-    sessionStorage.setItem('wg_session_id', sid);
-  }
-  return sid;
 }
 
 export default function App() {
@@ -250,28 +240,6 @@ export default function App() {
       loadFeed({ offset: 0, limit: 30, append: false });
     }
   }, [route.view, catalogPage, loadFeed]);
-
-  // Track visit + 30s heartbeat for Traffic & AI Analytics
-  useEffect(() => {
-    if (route.view === 'admin') return;
-    const sessionId = getSessionId();
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-    const sendTrack = (isHeartbeat) => {
-      trackVisit({
-        path: window.location.pathname + window.location.search,
-        referrer: document.referrer || '',
-        article_slug: route.slug || null,
-        timezone: tz,
-        session_id: sessionId,
-        is_heartbeat: isHeartbeat,
-      });
-    };
-    sendTrack(false);
-    const hb = setInterval(() => {
-      if (document.visibilityState === 'visible') sendTrack(true);
-    }, 30000);
-    return () => clearInterval(hb);
-  }, [route.view, route.slug]);
 
   // Article Detail loader
   const loadArticleDetail = useCallback(

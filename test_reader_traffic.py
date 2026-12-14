@@ -1,33 +1,32 @@
 ﻿import unittest
-from datetime import datetime
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
-from app.api.routes.analytics import get_traffic_analytics, TrafficEvent
+from unittest.mock import patch
+from fastapi import HTTPException
+from app.main import app
+from app.services import ga4
 
 
-class ReaderTrafficTest(unittest.TestCase):
-    def test_crawler_exclusion_and_reset(self):
-        engine = create_engine("sqlite://")
-        TrafficEvent.__table__.create(engine)
-        with Session(engine) as db:
-            for source in ("ai_crawler", "search_crawler", "ai_search", "search_engine"):
-                db.add(TrafficEvent(source_name=source, source_type=source, path="/", session_id=source,
-                                    last_seen_at=datetime.utcnow(), duration_seconds=100 if "crawler" in source else 10))
-            db.commit()
+class GoogleTrafficTests(unittest.TestCase):
+    def test_custom_routes_removed(self):
+        paths = app.openapi()["paths"]
+        self.assertNotIn("/api/v1/analytics/track", paths)
+        self.assertNotIn("/api/v1/analytics/traffic", paths)
 
-            def report():
-                return get_traffic_analytics(30, None, None, 200, db, {})
-
-            data = report()
-            self.assertEqual(data["total_visits"], 2)
-            self.assertEqual(data["active_sessions"], 2)
-            self.assertEqual(data["summary"]["avg_duration_seconds"], 10)
-            self.assertEqual(data["ai_visits"], 1)
-            self.assertEqual(data["search_visits"], 1)
-            self.assertEqual(sum(row["visits"] for row in data["daily_visits"]), 2)
-            self.assertEqual(len(data["recent_events"]), 2)
-            db.query(TrafficEvent).filter(TrafficEvent.source_type.in_(["ai_search", "search_engine"])).delete()
-            empty = report()
-            self.assertEqual(empty["total_visits_all_time"], 0)
-            self.assertEqual(empty["sources"], [])
-            self.assertEqual(empty["recent_events"], [])
+    @patch.object(ga4, "get_settings")
+    @patch.object(ga4.service_account.Credentials, "from_service_account_file")
+    @patch.object(ga4, "AuthorizedSession")
+    def test_google_breakdowns_and_access_error(self, session, credentials, settings):
+        settings.return_value.GA4_PROPERTY_ID = "123"
+        settings.return_value.GOOGLE_APPLICATION_CREDENTIALS = "file.json"
+        post = session.return_value.__enter__.return_value.post
+        post.return_value.status_code = 200
+        row = {"dimensionValues": [{"value": "/story"}], "metricValues": [{"value": "5"}]}
+        post.return_value.json.side_effect = [{}, {}, {"reports": [{}, {}, {"rows": [row]}, {}, {}]}]
+        result = ga4.report(30, detailed=True)
+        self.assertEqual(result["pagePath"], [{"name": "/story", "value": 5}])
+        self.assertEqual(result["country"], [])
+        self.assertTrue(post.call_args.args[0].endswith(":batchRunReports"))
+        self.assertEqual(len(post.call_args.kwargs["json"]["requests"]), 5)
+        post.return_value.status_code = 403
+        with self.assertRaises(HTTPException) as exc:
+            ga4.report(30)
+        self.assertEqual(exc.exception.status_code, 403)

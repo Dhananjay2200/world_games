@@ -1,54 +1,92 @@
-"""
-Script to fix all existing articles that received the duplicate Białoruski Dom Sport image
-by re-querying the updated ImageService with Wikipedia PageImages and strict Commons matching.
-"""
-
+"""Preview duplicate article photos. Use --apply to repair a bounded batch."""
+import argparse
 import asyncio
-from app.database.session import SessionLocal
+import httpx
+
 from app.database.models import GameArticle
-from app.services.image_service import ImageService
-from app.services.cache_service import cache_service
+from app.database.session import SessionLocal
+from app.services.image_identity import ImageIndex, image_report, reserve_image
+from app.services.image_service import ImageService, photo_hash
 
 
-async def fix_images():
-    print("=" * 65)
-    print(" WorldGames AI - Fixing Duplicate / Inaccurate Article Images")
-    print("=" * 65)
+async def backfill():
+    with SessionLocal() as db:
+        urls = db.query(GameArticle.primary_image_url).filter(
+            GameArticle.primary_image_url.isnot(None), GameArticle.image_hash.is_(None)).distinct().all()
+    async with httpx.AsyncClient(timeout=8, headers=ImageService.headers) as client:
+        for (url,) in urls:
+            digest = await photo_hash(client, url)
+            if digest:
+                with SessionLocal() as db:
+                    db.query(GameArticle).filter(GameArticle.primary_image_url == url,
+                        GameArticle.image_hash.is_(None)).update(
+                        {GameArticle.image_hash: digest, GameArticle.updated_at: GameArticle.updated_at})
+                    db.commit()
+            await asyncio.sleep(0.5)
 
-    db = SessionLocal()
-    image_service = ImageService()
-    try:
-        articles = db.query(GameArticle).all()
-        fixed_count = 0
 
-        for art in articles:
-            url = art.primary_image_url or ""
-            # Check if article has the duplicate image or needs authentic photo
-            if "Bia%C5%82oruski" in url or "Białoruski" in url or not url or "Indoor_Athletics_Arena" in url or "GO_Sport_logo" in url:
-                print(f"[*] Fixing image for: '{art.title}' (Category: {art.category})...")
-                # Extract sport name
-                sport_name = art.topic.name if art.topic else art.title.split(":")[0].strip()
-                
-                # Fetch authentic image
-                new_img = await image_service.get_permitted_image(sport_name, art.category)
-                if new_img and new_img.get("image_url") and new_img["image_url"] != url:
-                    art.primary_image_url = new_img["image_url"]
-                    art.image_caption = new_img.get("caption")
-                    art.image_attribution = new_img.get("attribution")
-                    art.image_license = new_img.get("license")
-                    fixed_count += 1
-                    print(f"    [+] Updated URL: {new_img['image_url']}")
-                    print(f"    [+] Attribution: {new_img.get('attribution')}")
-                else:
-                    print(f"    [-] Kept fallback: {new_img.get('image_url')}")
-
+async def repair_one(article_id, used):
+    with SessionLocal() as db:
+        article = db.get(GameArticle, article_id)
+        if not article or article.status != "PUBLISHED":
+            return False
+        old = article.primary_image_url
+        name = article.topic.name if article.topic else article.title
+        headline = article.title if article.article_type == "NEWS" else None
+        category = article.category
+    result = await ImageService().get_permitted_image(name, category, used, headline)
+    if not result:
+        return False
+    with SessionLocal() as db:
+        article = db.query(GameArticle).filter_by(id=article_id).with_for_update().first()
+        if not article or article.primary_image_url != old or article.status != "PUBLISHED":
+            return False
+        if old:
+            # Another repair may have already removed the other copies.
+            report = image_report(db)
+            if not any(article_id in item["ids"][1:] for item in report["items"]):
+                return False
+        image = reserve_image(db, result)
+        if not image:
+            return False
+        article.primary_image_url = image["image_url"]
+        article.image_hash = image["image_hash"]
+        article.image_caption = image["caption"]
+        article.image_license = image["license"]
+        article.image_attribution = image["attribution"]
         db.commit()
-        cache_service.invalidate()
-        print(f"\n[+] Successfully updated {fixed_count} articles with authentic, distinct sports photos!")
-    finally:
-        db.close()
-    print("=" * 65)
+    used.add(image["image_url"], image["image_hash"])
+    return True
+
+
+async def run(args):
+    if args.apply and args.backfill:
+        await backfill()
+    with SessionLocal() as db:
+        report = image_report(db)
+        used = ImageIndex.load(db)
+    ids = [i for group in report["items"] for i in group["ids"][1:]] + report["missing"]
+    batch = sorted((i for i in ids if i > args.after_id))[:args.limit]
+    print(f"Published {report['total']}, duplicates {report['duplicates']}, missing {len(report['missing'])}")
+    print("Candidate IDs:", batch)
+    if not args.apply:
+        print("Preview only. No database writes or image downloads.")
+        return
+    for article_id in batch:
+        changed = await repair_one(article_id, used)
+        print(article_id, "replaced" if changed else "unchanged", flush=True)
+        await asyncio.sleep(1)
+    if batch:
+        print("Continue with --after-id", batch[-1])
 
 
 if __name__ == "__main__":
-    asyncio.run(fix_images())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--backfill", action="store_true", help="With --apply, fingerprint legacy photos first")
+    parser.add_argument("--after-id", type=int, default=0)
+    parser.add_argument("--limit", type=int, default=10)
+    options = parser.parse_args()
+    if not 1 <= options.limit <= 100:
+        parser.error("Use a batch size from 1 to 100")
+    asyncio.run(run(options))

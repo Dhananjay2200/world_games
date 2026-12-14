@@ -17,3 +17,4 @@ psycopg2-binary
 pyjwt
 google-auth
 typing-extensions
+Pillow>=11

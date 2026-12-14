@@ -461,10 +461,10 @@ def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user
 
 @router.get("/ga4")
 def ga4_report(response: Response, days: int = Query(30, ge=1, le=366), start: str = "",
-               end: str = "", _admin: str = Depends(require_admin)):
+               end: str = "", detailed: bool = False, _admin: str = Depends(require_admin)):
     from app.services.ga4 import report
     response.headers["Cache-Control"] = "private, no-store"
-    return report(days, start, end)
+    return report(days, start, end, detailed=detailed)
 
 
 def search_bots_allowed():
@@ -794,3 +794,11 @@ def delete_admin_user(user_id: int, _admin: str = Depends(require_admin)):
         return {"deleted": True}
     finally:
         db.close()
+
+
+@router.get("/image-usage")
+def image_usage(response: Response, _admin: str = Depends(require_admin)):
+    from app.services.image_identity import image_report
+    response.headers["Cache-Control"] = "private, no-store"
+    with SessionLocal() as db:
+        return image_report(db)

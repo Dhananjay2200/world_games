@@ -46,6 +46,7 @@ class GameArticle(Base):
     status = Column(String(50), default="PUBLISHED", index=True)  # PUBLISHED, IN_REVIEW, DRAFT
     
     primary_image_url = Column(String(1000), nullable=True)
+    image_hash = Column(String(32), nullable=True)
     image_caption = Column(String(500), nullable=True)
     image_attribution = Column(String(500), nullable=True)
     image_license = Column(String(100), nullable=True)
@@ -104,25 +105,6 @@ class GameComment(Base):
     content = Column(Text, nullable=False)
     is_hidden = Column(Boolean, default=False, nullable=False, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
-
-
-class TrafficEvent(Base):
-    """Tracks website, AI-engine, and bot visits with device, location, and session duration."""
-    __tablename__ = "traffic_events"
-
-    id = Column(Integer, primary_key=True, index=True)
-    source_name = Column(String(100), nullable=False, index=True)
-    source_type = Column(String(50), nullable=False, index=True)
-    referrer = Column(String(1000), nullable=True)
-    user_agent = Column(String(500), nullable=True)
-    path = Column(String(500), nullable=False)
-    article_slug = Column(String(500), nullable=True, index=True)
-    device_name = Column(String(120), nullable=True)
-    location = Column(String(200), nullable=True)
-    session_id = Column(String(100), nullable=True, index=True)
-    duration_seconds = Column(Integer, default=0, nullable=False)
-    last_seen_at = Column(DateTime, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
 
 
 class AutomationState(Base):

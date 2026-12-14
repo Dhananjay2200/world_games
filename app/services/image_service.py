@@ -1,228 +1,146 @@
-"""
-WorldGames AI - Image Discovery Service.
-Fetches verified, authentic imagery for world games:
-1. Queries Wikipedia PageImages API for the curated lead image of the sport/game.
-2. Falls back to strict Wikimedia Commons search (without loose wildcards).
-3. Graceful category-specific fallback if no free media exists.
-"""
+﻿"""Discover attributable photos and reject reused or unsuitable candidates."""
+import asyncio
+from html import unescape
+import re
+from urllib.parse import urlsplit
 
-from typing import Dict, Optional, Tuple
-import urllib.parse
 import httpx
+from PIL import Image
+
+from app.config import get_settings
+from app.services.image_identity import ImageIndex, fingerprint
 from app.utils.logging import logger
 
-DEFAULT_FALLBACK_IMAGES = {
-    "Field & Team Ball Sports": "https://images.unsplash.com/photo-1579952363873-27f3bade9f55?q=80&w=1200&auto=format&fit=crop",
-    "Combat Sports & Martial Arts": "https://images.unsplash.com/photo-1555597673-b21d5c935865?q=80&w=1200&auto=format&fit=crop",
-    "Board, Tile & Strategy Games": "https://images.unsplash.com/photo-1529699211952-734e80c4d42b?q=80&w=1200&auto=format&fit=crop",
-    "Indigenous, Folk & Traditional Games": "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?q=80&w=1200&auto=format&fit=crop",
-    "Winter & Ice Sports": "https://images.unsplash.com/photo-1551698618-1dfe5d97d256?q=80&w=1200&auto=format&fit=crop",
-    "Racquet & Paddle Sports": "https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?q=80&w=1200&auto=format&fit=crop",
-    "Target & Precision Sports": "https://images.unsplash.com/photo-1589487391730-58f20eb2c308?q=80&w=1200&auto=format&fit=crop",
-    "Water & Aquatic Sports": "https://images.unsplash.com/photo-1544551763-46a013bb70d5?q=80&w=1200&auto=format&fit=crop",
-    "Extreme & Adventure Sports": "https://images.unsplash.com/photo-1522163182402-834f871fd851?q=80&w=1200&auto=format&fit=crop",
-    "General": "https://images.unsplash.com/photo-1461896836934-ffe607ba8211?q=80&w=1200&auto=format&fit=crop",
-}
+
+def plain(value):
+    return " ".join(unescape(re.sub(r"<[^>]+>", "", value or "")).split())
+
+
+def queries(topic, headline):
+    sport = topic.split("(")[0].strip() or topic
+    if headline:
+        names = re.findall(r"\b[A-Z][\w'-]+(?: [A-Z][\w'-]+){0,2}", headline)
+        names = [n for n in names if n.lower() not in {sport.lower(), "the", "how", "why", "what", "news"}]
+        if names:
+            subject = re.sub(r"^(The|How|Why|What|News) ", "", max(names, key=lambda n: len(n.split())))
+            if sport.lower() not in subject.lower():
+                yield f"{subject} {sport}"[:120], subject, 0
+    for offset in range(0, 180, 30):
+        yield sport, "", offset
+
+
+async def photo_hash(client, url):
+    # Do not download arbitrary URLs from provider results or old article records.
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or parsed.hostname not in {
+            "upload.wikimedia.org", "live.staticflickr.com", "images.pexels.com",
+            "images.unsplash.com", "shared.fastly.steamstatic.com"
+        } or parsed.port not in (None, 443) or parsed.username is not None:
+            return None
+        async with client.stream("GET", url, follow_redirects=False) as response:
+            if response.status_code != 200 or not response.headers.get("content-type", "").startswith("image/"):
+                return None
+            data = bytearray()
+            async for chunk in response.aiter_bytes(65536):
+                data.extend(chunk)
+                if len(data) > 6000000:
+                    return None
+        return await asyncio.to_thread(fingerprint, data)
+    except (httpx.HTTPError, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return None
 
 
 class ImageService:
-    def __init__(self):
-        self.headers = {
-            "User-Agent": "WorldGamesBot/1.0 (https://worldgames.ai; contact@worldgames.ai)"
-        }
+    headers = {"User-Agent": "WorldGame/1.0 (https://worldgame.in)"}
 
-    async def fetch_wikipedia_lead_image(self, title: str) -> Optional[Dict]:
-        """
-        Fetches the authentic, human-curated lead image directly from Wikipedia's PageImages API.
-        This guarantees the photo is of the exact sport (e.g. actual Waka ama canoe, actual wrestling match).
-        """
-        url = "https://en.wikipedia.org/w/api.php"
-        search_titles = [title]
-        # Clean title variants (e.g. 'Go (Weiqi / Baduk)' -> 'Go (game)', 'Tejo' -> 'Tejo (sport)')
-        if "(" in title:
-            base_name = title.split("(")[0].strip()
-            search_titles.append(base_name)
-            search_titles.append(f"{base_name} (game)")
-            search_titles.append(f"{base_name} (sport)")
-        else:
-            search_titles.append(f"{title} (sport)")
-            search_titles.append(f"{title} (game)")
+    async def commons(self, client, query, offset):
+        response = await client.get("https://commons.wikimedia.org/w/api.php", params={
+            "action": "query", "format": "json", "generator": "search",
+            "gsrsearch": query + " filetype:bitmap", "gsrnamespace": 6,
+            "gsrlimit": 30, "gsroffset": offset, "prop": "imageinfo",
+            "iiprop": "url|extmetadata|size|mime", "iiurlwidth": 1280,
+            "iiextmetadatafilter": "Artist|LicenseShortName|ImageDescription",
+        })
+        response.raise_for_status()
+        pages = response.json().get("query", {}).get("pages", {})
+        for page in sorted(pages.values(), key=lambda p: p.get("index", 0)):
+            title = page.get("title", "")
+            if re.search(r"logo|flag of|icon|map of|bia[łl]oruski|indoor.athletics.arena|diagram", title, re.I):
+                continue
+            info = (page.get("imageinfo") or [{}])[0]
+            if info.get("mime") not in ("image/jpeg", "image/png", "image/webp"):
+                continue
+            meta = info.get("extmetadata", {})
+            lic = plain(meta.get("LicenseShortName", {}).get("value"))
+            if not re.fullmatch(r"(?:CC BY(?:-SA)?(?: [0-9.]+)?|CC0(?: 1.0)?|Public domain)", lic, re.I):
+                continue
+            artist = plain(meta.get("Artist", {}).get("value"))
+            if not artist and "BY" in lic.upper():
+                continue
+            yield {"title": title, "image_url": info.get("thumburl") or info.get("url"),
+                   "caption": plain(meta.get("ImageDescription", {}).get("value")) or title,
+                   "attribution": f"{artist or 'Public domain'} via Wikimedia Commons | {title}",
+                   "license": lic}
 
-        try:
-            async with httpx.AsyncClient(timeout=10.0, headers=self.headers) as client:
-                for t in search_titles:
-                    params = {
-                        "action": "query",
-                        "format": "json",
-                        "titles": t,
-                        "prop": "pageimages|info",
-                        "piprop": "original|thumbnail",
-                        "pithumbsize": "1200",
-                        "redirects": "1",
-                    }
-                    resp = await client.get(url, params=params)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        pages = data.get("query", {}).get("pages", {})
-                        for pid, pdata in pages.items():
-                            if pid != "-1":
-                                thumb = pdata.get("thumbnail", {}).get("source")
-                                orig = pdata.get("original", {}).get("source")
-                                img_url = thumb or orig
-                                if img_url and not any(bad in img_url.lower() for bad in ["flag", "icon", "logo", "map", "symbol"]):
-                                    clean_title = pdata.get("title", title)
-                                    return {
-                                        "image_url": img_url,
-                                        "caption": f"Authentic action photograph of {clean_title}",
-                                        "attribution": f"Curated via Wikipedia / Wikimedia Commons ({clean_title})",
-                                        "license": "Creative Commons / Public Domain",
-                                    }
-        except Exception as e:
-            logger.warning(f"Wikipedia pageimages lookup error for '{title}': {e}")
-        return None
+    async def openverse(self, client, query, offset):
+        response = await client.get("https://api.openverse.org/v1/images/", params={
+            "q": query, "license": "by,by-sa,cc0,pdm", "page_size": 30,
+            "page": 1 + offset // 30, "source": "flickr", "category": "photograph",
+        })
+        response.raise_for_status()
+        for item in response.json().get("results", []):
+            lic = item.get("license", "")
+            artist = plain(item.get("creator"))
+            if lic not in ("by", "by-sa", "cc0", "pdm") or (not artist and lic.startswith("by")):
+                continue
+            yield {"image_url": item.get("url"), "caption": plain(item.get("title")) or query,
+                   "title": plain(item.get("title")),
+                   "attribution": f"{artist or 'Public domain'} via Openverse | {item.get('foreign_landing_url') or ''}",
+                   "license": f"{lic.upper()} {item.get('license_version') or ''}".strip()}
 
-    async def search_wikimedia_commons_strict(self, query: str) -> Optional[Dict]:
-        """
-        Strict search on Wikimedia Commons.
-        Matches exact sport name without loose 'OR sport' wildcards.
-        """
-        clean_name = query.split("(")[0].strip() if "(" in query else query
-        url = "https://commons.wikimedia.org/w/api.php"
-        params = {
-            "action": "query",
-            "format": "json",
-            "generator": "search",
-            "gsrsearch": f'"{clean_name}"',  # Strict phrase match
-            "gsrnamespace": "6",             # File namespace
-            "gsrlimit": "5",
-            "prop": "imageinfo",
-            "iiprop": "url|extmetadata|dimensions|mime",
-            "iiurlwidth": "1200",
-        }
+    async def pexels(self, client, query, offset):
+        key = get_settings().PEXELS_API_KEY.strip()
+        if not key:
+            return
+        response = await client.get("https://api.pexels.com/v1/search",
+            headers={"Authorization": key}, params={"query": query, "orientation": "landscape",
+                                                     "per_page": 30, "page": 1 + offset // 30})
+        response.raise_for_status()
+        for photo in response.json().get("photos", []):
+            yield {"image_url": photo["src"]["large2x"], "caption": photo.get("alt") or query,
+                   "title": photo.get("alt") or "",
+                   "attribution": f"{photo['photographer']} via Pexels | {photo['url']}",
+                   "license": "Pexels License"}
 
-        try:
-            async with httpx.AsyncClient(timeout=10.0, headers=self.headers) as client:
-                resp = await client.get(url, params=params)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    pages = data.get("query", {}).get("pages", {})
-                    for pid, pdata in pages.items():
-                        title = pdata.get("title", "").lower()
-                        # Reject the generic Belarusian house of sport file or logos
-                        if "białoruski" in title or "bialoruski" in title or "logo" in title:
+    async def _choose(self, client, topic, headline, used):
+        tried = set()
+        for term, subject, offset in queries(topic, headline):
+            for provider in (self.commons, self.openverse, self.pexels):
+                try:
+                    async for image in provider(client, term, offset):
+                        if subject and subject.casefold() not in image["title"].replace("_", " ").casefold():
                             continue
+                        url = image.get("image_url")
+                        if not url or len(url) > 1000 or url in tried or used.match(url):
+                            continue
+                        tried.add(url)
+                        digest = await photo_hash(client, url)
+                        if digest and not used.match(url, digest):
+                            return {"image_url": url, "image_hash": digest,
+                                    "caption": image["caption"][:500],
+                                    "license": image["license"][:100],
+                                    "attribution": image["attribution"][:500]}
+                except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError) as exc:
+                    logger.debug(f"Image provider {provider.__name__}: {type(exc).__name__}")
+        return {}
 
-                        imageinfo = pdata.get("imageinfo", [])
-                        if imageinfo:
-                            info = imageinfo[0]
-                            mime = info.get("mime", "")
-                            if "jpeg" in mime or "png" in mime or "jpg" in mime:
-                                ext = info.get("extmetadata", {})
-                                artist = ext.get("Artist", {}).get("value", "Wikimedia Commons Contributor")
-                                clean_artist = re_strip_html(artist)
-                                license_short = ext.get("LicenseShortName", {}).get("value", "Creative Commons / Public Domain")
-                                desc = ext.get("ImageDescription", {}).get("value", f"{query} photograph")
-                                clean_desc = re_strip_html(desc)
+    async def get_permitted_image(self, topic_name, category, used=None, headline=None):
+        async with httpx.AsyncClient(timeout=6, headers=self.headers) as client:
+            try:
+                return await asyncio.wait_for(
+                    self._choose(client, topic_name, headline, used or ImageIndex()), timeout=25)
+            except asyncio.TimeoutError:
+                logger.warning("Image search timed out for %s", topic_name)
+                return {}
 
-                                return {
-                                    "image_url": info.get("thumburl") or info.get("url"),
-                                    "caption": clean_desc[:200],
-                                    "attribution": f"Photo by {clean_artist} via Wikimedia Commons ({license_short})",
-                                    "license": license_short,
-                                }
-        except Exception as e:
-            logger.warning(f"Wikimedia strict search error for '{query}': {e}")
-        return None
-
-    async def get_permitted_image(self, topic_name: str, category: str) -> Dict:
-        """
-        Finds a verified licensed image:
-        Tier 1: Wikipedia PageImages (curated lead photo)
-        Tier 2: Strict Wikimedia Commons search
-        Tier 3: Graceful category fallback
-        """
-        # Tier 1: Wikipedia PageImages (Highest relevance)
-        wiki_lead = await self.fetch_wikipedia_lead_image(topic_name)
-        if wiki_lead and wiki_lead.get("image_url"):
-            return wiki_lead
-
-        # Tier 2: Strict Wikimedia Commons Search
-        strict_comm = await self.search_wikimedia_commons_strict(topic_name)
-        if strict_comm and strict_comm.get("image_url"):
-            return strict_comm
-
-        # Tier 3: Steam Store Header Image (free, no key — ideal for esports/video games)
-        if "esports" in (category or "").lower() or "digital" in (category or "").lower():
-            steam_img = await self.fetch_steam_game_image(topic_name)
-            if steam_img and steam_img.get("image_url"):
-                return steam_img
-
-        # Tier 4: Openverse Creative Commons Search (free, no API key)
-        openverse_img = await self.fetch_openverse_image(f"{topic_name} {category}")
-        if openverse_img and openverse_img.get("image_url"):
-            return openverse_img
-
-        # Tier 5: Category Fallback
-        fallback_url = DEFAULT_FALLBACK_IMAGES.get(category, DEFAULT_FALLBACK_IMAGES["General"])
-        return {
-            "image_url": fallback_url,
-            "caption": f"Atmospheric representation of {topic_name} ({category})",
-            "attribution": "Editorial sports imagery via Unsplash Free License",
-            "license": "Unsplash Commercial Free Use",
-        }
-
-    async def fetch_steam_game_image(self, topic_name: str) -> Optional[Dict]:
-        """Fetches official game header artwork from Steam Store Search API (no API key)."""
-        try:
-            async with httpx.AsyncClient(timeout=8.0, headers=self.headers) as client:
-                resp = await client.get(
-                    "https://store.steampowered.com/api/storesearch/",
-                    params={"term": topic_name[:80], "l": "english", "cc": "us"},
-                )
-                if resp.status_code == 200:
-                    items = resp.json().get("items", [])
-                    if items:
-                        top = items[0]
-                        app_id = top.get("id")
-                        img_url = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{app_id}/header.jpg" if app_id else top.get("tiny_image")
-                        if img_url:
-                            return {
-                                "image_url": img_url,
-                                "caption": f"{top.get('name', topic_name)} — Official Game Artwork",
-                                "attribution": "Game artwork via Steam Store Public Catalog",
-                                "license": "Editorial Press & Store Media",
-                            }
-        except Exception as exc:
-            logger.debug(f"Steam image lookup note for '{topic_name}': {exc}")
-        return None
-
-    async def fetch_openverse_image(self, query: str) -> Optional[Dict]:
-        """Fetches Creative Commons image from Openverse API (no API key)."""
-        try:
-            async with httpx.AsyncClient(timeout=8.0, headers=self.headers) as client:
-                resp = await client.get(
-                    "https://api.openverse.org/v1/images/",
-                    params={"q": query[:120], "license_type": "commercial", "page_size": 5},
-                )
-                if resp.status_code == 200:
-                    for item in resp.json().get("results", []):
-                        img_url = (item.get("url") or "").strip()
-                        if img_url.startswith("http") and not img_url.lower().endswith(".svg"):
-                            creator = re_strip_html(item.get("creator") or "Openverse Contributor")
-                            lic = (item.get("license") or "CC").upper()
-                            return {
-                                "image_url": img_url,
-                                "caption": re_strip_html(item.get("title") or query)[:180],
-                                "attribution": f"Photo by {creator} via Openverse ({lic})",
-                                "license": lic,
-                            }
-        except Exception as exc:
-            logger.debug(f"Openverse image lookup note for '{query}': {exc}")
-        return None
-
-
-def re_strip_html(text: str) -> str:
-    """Removes HTML markup from metadata strings."""
-    import re
-    clean = re.sub(r"<[^>]+>", "", text or "")
-    return " ".join(clean.split())

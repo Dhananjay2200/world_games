@@ -50,13 +50,9 @@ def init_models() -> None:
         if "postgresql" in settings.DATABASE_URL:
             # Ensure composite indexes and new columns exist on pre-existing tables
             with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE game_articles ADD COLUMN IF NOT EXISTS image_hash VARCHAR(32);"))
                 conn.execute(text("ALTER TABLE game_articles ADD COLUMN IF NOT EXISTS likes_count INTEGER NOT NULL DEFAULT 0;"))
                 conn.execute(text("ALTER TABLE game_articles ADD COLUMN IF NOT EXISTS shares_count INTEGER NOT NULL DEFAULT 0;"))
-                conn.execute(text("ALTER TABLE traffic_events ADD COLUMN IF NOT EXISTS device_name VARCHAR(120);"))
-                conn.execute(text("ALTER TABLE traffic_events ADD COLUMN IF NOT EXISTS location VARCHAR(200);"))
-                conn.execute(text("ALTER TABLE traffic_events ADD COLUMN IF NOT EXISTS session_id VARCHAR(100);"))
-                conn.execute(text("ALTER TABLE traffic_events ADD COLUMN IF NOT EXISTS duration_seconds INTEGER NOT NULL DEFAULT 0;"))
-                conn.execute(text("ALTER TABLE traffic_events ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP;"))
                 conn.execute(text(
                     "CREATE INDEX IF NOT EXISTS idx_article_feed_status_created "
                     "ON game_articles (status, created_at DESC);"
@@ -68,21 +64,12 @@ def init_models() -> None:
         elif "sqlite" in settings.DATABASE_URL:
             with engine.begin() as conn:
                 acols = {row[1] for row in conn.execute(text("PRAGMA table_info(game_articles);")).fetchall()}
+                if "image_hash" not in acols:
+                    conn.execute(text("ALTER TABLE game_articles ADD COLUMN image_hash VARCHAR(32);"))
                 if "likes_count" not in acols:
                     conn.execute(text("ALTER TABLE game_articles ADD COLUMN likes_count INTEGER NOT NULL DEFAULT 0;"))
                 if "shares_count" not in acols:
                     conn.execute(text("ALTER TABLE game_articles ADD COLUMN shares_count INTEGER NOT NULL DEFAULT 0;"))
-                tcols = {row[1] for row in conn.execute(text("PRAGMA table_info(traffic_events);")).fetchall()}
-                if "device_name" not in tcols:
-                    conn.execute(text("ALTER TABLE traffic_events ADD COLUMN device_name VARCHAR(120);"))
-                if "location" not in tcols:
-                    conn.execute(text("ALTER TABLE traffic_events ADD COLUMN location VARCHAR(200);"))
-                if "session_id" not in tcols:
-                    conn.execute(text("ALTER TABLE traffic_events ADD COLUMN session_id VARCHAR(100);"))
-                if "duration_seconds" not in tcols:
-                    conn.execute(text("ALTER TABLE traffic_events ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 0;"))
-                if "last_seen_at" not in tcols:
-                    conn.execute(text("ALTER TABLE traffic_events ADD COLUMN last_seen_at DATETIME;"))
         logger.info("[+] Database schema & high-concurrency composite indexes successfully verified/created.")
     except Exception as e:
         logger.error(f"[-] Database table initialization failed: {e}")
