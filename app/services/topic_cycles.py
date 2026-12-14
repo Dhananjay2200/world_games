@@ -107,9 +107,9 @@ def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]
     today_start_utc = _ist_today_start_utc()
 
     today_rows = (
-        db.query(GameArticle.category, GameArticle.article_type, GameArticle.country, func.count(GameArticle.id))
+        db.query(GameArticle.category, GameArticle.article_type, GameArticle.origin_country, func.count(GameArticle.id))
         .filter(GameArticle.status == "PUBLISHED", GameArticle.published_at >= today_start_utc)
-        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.country)
+        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.origin_country)
         .all()
     )
     today_map: Dict[str, int] = {}
@@ -118,9 +118,9 @@ def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]
         today_map[k] = today_map.get(k, 0) + int(cnt)
 
     total_rows = (
-        db.query(GameArticle.category, GameArticle.article_type, GameArticle.country, func.count(GameArticle.id))
+        db.query(GameArticle.category, GameArticle.article_type, GameArticle.origin_country, func.count(GameArticle.id))
         .filter(GameArticle.status == "PUBLISHED")
-        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.country)
+        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.origin_country)
         .all()
     )
     total_map: Dict[str, int] = {}
