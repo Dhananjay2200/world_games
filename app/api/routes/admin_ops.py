@@ -168,9 +168,18 @@ def _default_settings() -> Dict[str, Any]:
     }
 
 
+@router.get("/provider-health")
+async def provider_health(_admin: str = Depends(require_admin)):
+    from fastapi.responses import JSONResponse
+    from app.services.provider_health import check_providers
+
+    return JSONResponse(await check_providers(), headers={"Cache-Control": "no-store"})
+
+
 def _integration_status() -> List[Dict[str, Any]]:
     s = get_settings()
     keys = [
+        ("Groq", s.GROQ_API_KEY),
         ("NVIDIA NIM", getattr(s, "NVIDIA_API_KEY", "")),
         ("Tavily Research", getattr(s, "TAVILY_API_KEY", "")),
         ("APITube News", getattr(s, "API_TUBE_KEY", "") or os.getenv("API_TUBE_KEY", "")),

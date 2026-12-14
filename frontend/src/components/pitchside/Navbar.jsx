@@ -156,8 +156,6 @@ export default function Navbar({
   onSelectCategory,
   selectedRegion = 'All',
   onSelectRegion,
-  selectedDate = '',
-  onSelectDate,
   searchQuery,
   setSearchQuery,
   onSearchSubmit,
@@ -269,39 +267,6 @@ export default function Navbar({
                   ...regions.map((reg) => ({ value: reg, label: reg })),
                 ]}
               />
-            )}
-
-            {/* Date Picker (Desktop) */}
-            {onSelectDate && (
-              <div className="relative hidden lg:flex items-center gap-1 px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] transition-colors">
-                <input
-                  type="date"
-                  placeholder="dd/mm/yyyy"
-                  aria-label="Filter stories by date"
-                  value={selectedDate}
-                  onChange={(e) => onSelectDate(e.target.value)}
-                  className={`min-h-[40px] bg-transparent text-xs font-medium outline-none cursor-pointer ${
-                    selectedDate
-                      ? 'text-[var(--wg-text)]'
-                      : 'text-transparent [&::-webkit-datetime-edit]:text-transparent'
-                  }`}
-                />
-                {!selectedDate && (
-                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--wg-muted)]">
-                    dd/mm/yyyy
-                  </span>
-                )}
-                {selectedDate && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectDate('')}
-                    aria-label="Clear date filter"
-                    className="p-1 text-[var(--wg-muted)] hover:text-[var(--wg-text)] cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
             )}
 
             {/* Search (Desktop inline, Mobile opens under header) */}
@@ -442,28 +407,6 @@ export default function Navbar({
                   ...regions.map((reg) => ({ value: reg, label: reg })),
                 ]}
               />
-            )}
-
-            {onSelectDate && (
-              <div className="relative flex-1 min-w-0 flex items-center min-h-[40px] px-2.5 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)]">
-                <input
-                  type="date"
-                  placeholder="dd/mm/yyyy"
-                  aria-label="Filter stories by date"
-                  value={selectedDate}
-                  onChange={(e) => onSelectDate(e.target.value)}
-                  className={`w-full min-w-0 min-h-[38px] bg-transparent text-xs font-medium outline-none cursor-pointer ${
-                    selectedDate
-                      ? 'text-[var(--wg-text)]'
-                      : 'text-transparent [&::-webkit-datetime-edit]:text-transparent'
-                  }`}
-                />
-                {!selectedDate && (
-                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--wg-muted)]">
-                    dd/mm/yyyy
-                  </span>
-                )}
-              </div>
             )}
           </div>
         </div>

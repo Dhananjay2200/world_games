@@ -63,24 +63,42 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
   const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
   const [envProviders, setEnvProviders] = useState([]);
 
-  useEffect(() => {
-    let active = true;
-    let tok = '';
-    try { tok = localStorage.getItem('worldgames_admin_token') || ''; } catch {}
-    fetch(apiUrl('/api/v1/admin-ops/settings'), {
-      headers: tok ? { Authorization: `Bearer ${tok}` } : {},
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (active && Array.isArray(d?.integrations_status)) {
-          setEnvProviders(d.integrations_status);
-        }
-      })
-      .catch(() => {});
-    return () => { active = false; };
-  }, []);
+  const [refresh, setRefresh] = useState(0);
+  const [checking, setChecking] = useState(true);
+  const [checkedAt, setCheckedAt] = useState('');
+  const [healthError, setHealthError] = useState('');
 
-  const healthyCount = envProviders.filter((p) => p.configured).length;
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setChecking(true);
+      setHealthError('');
+      try {
+        const token = localStorage.getItem('worldgames_admin_token');
+        const res = await fetch(apiUrl('/api/v1/admin-ops/provider-health'), {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!Array.isArray(data.providers)) throw new Error();
+        setEnvProviders(data.providers);
+        setCheckedAt(new Date(data.checked_at).toLocaleTimeString());
+      } catch {
+        if (!controller.signal.aborted) {
+          setEnvProviders([]);
+          setCheckedAt('');
+          setHealthError('Could not check providers. Refresh to retry.');
+        }
+      } finally {
+        if (!controller.signal.aborted) setChecking(false);
+      }
+    }, 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [refresh]);
+
+  const healthyCount = envProviders.filter((p) => p.status === 'Healthy').length;
 
   const publishedToday = useMemo(() => {
     const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -111,7 +129,7 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
     { label: 'Total visitors', value: totalVisitors.toLocaleString(), icon: Eye, tone: 'text-[#A3E635]' },
     { label: 'Live now', value: Math.max(1, Math.round(visitorsToday * 0.04)), icon: Activity, tone: 'text-[#A3E635]' },
     { label: 'Avg read time', value: `${Math.floor(avgReadSec / 60)}m ${avgReadSec % 60}s`, icon: Clock, tone: 'text-[#7C3AED]' },
-    { label: 'API keys healthy', value: envProviders.length ? `${healthyCount} / ${envProviders.length}` : '—', icon: Key, tone: 'text-[#A3E635]' },
+    { label: 'API checks passed', value: envProviders.length ? `${healthyCount} / ${envProviders.length}` : '—', icon: Key, tone: 'text-[#A3E635]' },
   ];
 
   const trafficSeries = useMemo(
@@ -298,7 +316,16 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
         </div>
 
         <div className="min-w-0 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
-          <h2 className="font-display text-sm font-bold mb-3">API Key Health</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold">API Key Health</h2>
+            <button type="button" disabled={checking} onClick={() => setRefresh(n => n + 1)}
+              className="rounded-lg border border-[var(--wg-border)] px-3 py-1.5 text-xs font-semibold hover:bg-[var(--wg-input-bg)] disabled:opacity-50">
+              Refresh
+            </button>
+          </div>
+          <p role="status" className="my-2 text-xs text-[var(--wg-muted)]">
+            {checking ? 'Checking providers?' : healthError || `Last checked at ${checkedAt}`}
+          </p>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
@@ -308,12 +335,12 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--wg-border)]">
-                {(envProviders.length ? envProviders : [{ name: 'Loading .env integrations...', configured: false }]).map((k) => (
+                {envProviders.map((k) => (
                   <tr key={k.name}>
-                    <td className="py-2.5 pr-3 font-semibold">{k.name}</td>
+                    <td className="py-2.5 pr-3 font-semibold break-all">{k.name}</td>
                     <td className="py-2.5 pl-2 text-right">
-                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${k.configured ? 'bg-[#A3E635]/20 text-[#A3E635]' : 'bg-amber-500/15 text-amber-400'}`}>
-                        {k.configured ? 'healthy' : 'not set'}
+                      <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${k.status === 'Healthy' ? 'bg-[#A3E635]/20 text-[#A3E635]' : 'bg-amber-500/15 text-amber-400'}`}>
+                        {k.status}
                       </span>
                     </td>
                   </tr>
