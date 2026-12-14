@@ -138,13 +138,14 @@ class SchedulerService:
         return True
 
     @staticmethod
-    async def _pick_auto_news_candidate(db, prefer_source: str = "espn") -> Optional[dict]:
-        """Selects a fresh, unpublished breaking sports headline from ESPN and/or APITube."""
+    async def _pick_auto_news_candidate(db, prefer_source: str = "espn", topic_category: str = "Game News") -> Optional[dict]:
+        """Selects a fresh gaming/esports/console headline using free zero-key APIs (Steam, PS5, Xbox, Google News RSS, GDELT), with ESPN/APITube fallback."""
         import json
         from app.config import get_settings
         from app.database.models import GameArticle, SystemSetting
         from app.services.apitube_service import APITubeNewsService
         from app.services.espn_news_service import ESPNNewsService
+        from app.services.gaming_news_service import GamingNewsService
 
         recent_news = (
             db.query(GameArticle.title)
@@ -163,16 +164,20 @@ class SchedulerService:
 
         existing_titles = {row[0] for row in recent_news if row[0]} | _dispatched_news_angles | persisted_angles
 
-        candidate = None
-        if prefer_source == "espn":
-            candidate = await ESPNNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
-            if not candidate and (get_settings().API_TUBE_KEY or "").strip():
-                candidate = await APITubeNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
-        else:
-            if (get_settings().API_TUBE_KEY or "").strip():
-                candidate = await APITubeNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
-            if not candidate:
+        candidate = await GamingNewsService().pick_fresh_gaming_story(
+            topic_category=topic_category,
+            existing_titles=existing_titles,
+        )
+        if not candidate:
+            if prefer_source == "espn":
                 candidate = await ESPNNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
+                if not candidate and (get_settings().API_TUBE_KEY or "").strip():
+                    candidate = await APITubeNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
+            else:
+                if (get_settings().API_TUBE_KEY or "").strip():
+                    candidate = await APITubeNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
+                if not candidate:
+                    candidate = await ESPNNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
 
         if candidate and candidate.get("news_angle"):
             angle_norm = candidate["news_angle"].lower().strip()
@@ -256,7 +261,7 @@ class SchedulerService:
                 run_news_next = (rr_type == "NEWS")
                 news_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
                 candidate = (
-                    await SchedulerService._pick_auto_news_candidate(db, prefer_source=news_source)
+                    await SchedulerService._pick_auto_news_candidate(db, prefer_source=news_source, topic_category=rr_name)
                     if run_news_next
                     else None
                 )
@@ -312,7 +317,7 @@ class SchedulerService:
                         fallback_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
                         db_cand = SessionLocal()
                         try:
-                            candidate = await SchedulerService._pick_auto_news_candidate(db_cand, prefer_source=fallback_source)
+                            candidate = await SchedulerService._pick_auto_news_candidate(db_cand, prefer_source=fallback_source, topic_category=rr_name)
                         finally:
                             db_cand.close()
                         if candidate:
