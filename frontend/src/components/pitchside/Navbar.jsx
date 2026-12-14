@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ChevronDown, Globe2, Layers, Moon, Search, Sun, User, X } from 'lucide-react';
+import { ChevronDown, Globe2, Layers, LogOut, Moon, Search, Sun, User, X } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
 
 function ThemedDropdown({
@@ -168,6 +168,8 @@ export default function Navbar({
 }) {
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef(null);
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -175,6 +177,28 @@ export default function Navbar({
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  useEffect(() => {
+    if (!reader) setProfileMenuOpen(false);
+  }, [reader]);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onDown = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setProfileMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [profileMenuOpen]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -320,15 +344,58 @@ export default function Navbar({
             )}
 
             {reader && (reader.name || reader.email) ? (
-              <button
-                type="button"
-                onClick={onLogoutReader}
-                aria-label="Sign out"
-                title={`Signed in as ${reader.email || reader.name} (click to sign out)`}
-                className="min-w-[44px] min-h-[44px] px-2.5 rounded-full md:rounded-[12px] md:border md:border-[#7C3AED]/60 md:bg-[#7C3AED]/20 text-xs font-bold text-[var(--wg-text)] md:hover:bg-[#7C3AED]/30 transition-colors cursor-pointer flex items-center justify-center"
-              >
-                {(reader.name || reader.email || 'U').slice(0, 2).toUpperCase()}
-              </button>
+              <div ref={profileMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileMenuOpen((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={profileMenuOpen}
+                  aria-label="Account menu"
+                  title={reader.email || reader.name || 'Account'}
+                  className="min-w-[44px] min-h-[44px] px-2.5 rounded-full md:rounded-[12px] md:border md:border-[#7C3AED]/60 md:bg-[#7C3AED]/20 text-xs font-bold text-[var(--wg-text)] md:hover:bg-[#7C3AED]/30 transition-colors cursor-pointer flex items-center justify-center"
+                >
+                  {(reader.name || reader.email || 'U').slice(0, 2).toUpperCase()}
+                </button>
+
+                <AnimatePresence>
+                  {profileMenuOpen && (
+                    <motion.div
+                      role="menu"
+                      aria-label="Account options"
+                      initial={reduceMotion ? false : { opacity: 0, y: -6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={reduceMotion ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 top-[calc(100%+8px)] z-50 w-56 rounded-[14px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-1.5 shadow-2xl"
+                    >
+                      <div className="px-3 py-2 mb-1 border-b border-[var(--wg-border)]">
+                        {reader.name && (
+                          <p className="text-xs font-semibold text-[var(--wg-text)] truncate">
+                            {reader.name}
+                          </p>
+                        )}
+                        {reader.email && (
+                          <p className="text-[11px] text-[var(--wg-muted)] truncate">
+                            {reader.email}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          onLogoutReader?.();
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>Log out</span>
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             ) : (
               onOpenLogin && (
                 <button
