@@ -82,9 +82,8 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
     setStatusError(false);
     try {
       await sendFooterContactMail(email.trim(), message.trim());
-      setStatusMsg('Sent! Your message has been delivered.');
+      setStatusMsg('Thanks for subscribing! Latest headlines have been sent to your email.');
       setEmail('');
-      setMessage('');
     } catch (err) {
       setStatusError(true);
       setStatusMsg(err.message || 'Could not send email right now.');
@@ -218,14 +217,6 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                     )}
                   </button>
                 </div>
-                <input
-                  type="text"
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Your message (optional)"
-                  aria-label="Your message"
-                  className="w-full h-9 px-3.5 rounded-[12px] bg-[var(--wg-surface)] border border-[var(--wg-border)] text-xs text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
-                />
               </form>
               {statusMsg && (
                 <p className={`text-xs font-medium ${statusError ? 'text-rose-400' : 'text-[#A3E635]'}`}>{statusMsg}</p>

@@ -349,10 +349,18 @@ def send_footer_contact_mail(req: ContactMailRequest):
     import smtplib
     from email.message import EmailMessage
 
-    cfg = Settings()
     sender_email = (req.email or "").strip()
     if len(sender_email) > 320 or "@" not in sender_email:
         raise HTTPException(status_code=422, detail="Please enter a valid email address.")
+
+    if not (req.message or "").strip():
+        from app.services.newsletter_service import subscribe_user
+        try:
+            return subscribe_user(sender_email)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    cfg = Settings()
 
     host = (cfg.SMTP_HOST or "").strip()
     smtp_user = (cfg.SMTP_USERNAME or "").strip()
@@ -390,3 +398,31 @@ def send_footer_contact_mail(req: ContactMailRequest):
         raise HTTPException(status_code=502, detail="Could not send email right now. Please try again.") from exc
 
     return {"status": "sent", "to": to_addr}
+
+
+class SubscribeRequest(BaseModel):
+    email: str
+
+
+@router.post("/subscribe")
+def subscribe_newsletter(req: SubscribeRequest):
+    from app.services.newsletter_service import subscribe_user
+    try:
+        return subscribe_user(req.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/unsubscribe")
+def unsubscribe_newsletter(token: str = ""):
+    from fastapi.responses import HTMLResponse
+    from app.services.newsletter_service import unsubscribe_by_token
+    ok = unsubscribe_by_token(token)
+    msg = "You have been unsubscribed from World Game updates." if ok else "Unsubscribe link is invalid or already used."
+    return HTMLResponse(f"<html><body style='font-family:sans-serif;padding:40px;text-align:center'><h2>{msg}</h2></body></html>")
+
+
+@router.post("/newsletter/send-digest")
+def trigger_newsletter_digest(_admin: str = Depends(require_admin)):
+    from app.services.newsletter_service import send_digest_to_all
+    return send_digest_to_all()
