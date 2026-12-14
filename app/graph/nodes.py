@@ -16,7 +16,7 @@ from app.services.publisher_service import PublisherService
 from app.services.espn_news_service import ESPNNewsService
 from app.services.apitube_service import APITubeNewsService
 from app.database.session import SessionLocal
-from app.database.models import GameTopic, GameArticle
+from app.database.models import GameTopic, GameArticle, DedupDecision
 from app.utils.logging import logger
 
 
@@ -48,6 +48,12 @@ async def discover_node(state: WorldGamesState) -> Dict[str, Any]:
         db.close()
 
 
+def _reject_story(db):
+    db.add(DedupDecision(layer="L2", action="drop"))
+    db.commit()
+    return {"is_duplicate": True, "status": "DUPLICATE_REJECTED"}
+
+
 async def deduplicate_node(state: WorldGamesState) -> Dict[str, Any]:
     """
     Node 2: Deduplication Gate.
@@ -70,7 +76,7 @@ async def deduplicate_node(state: WorldGamesState) -> Dict[str, Any]:
 
             if existing_news:
                 logger.warning(f"[Workflow] Duplicate news story detected: '{news_angle}'. Ending pipeline.")
-                return {"is_duplicate": True, "status": "DUPLICATE_REJECTED"}
+                return _reject_story(db)
             return {"is_duplicate": False, "status": "NOVEL_NEWS_STORY"}
         else:
             # Playbook mode: 1 foundational guide per sport
@@ -82,7 +88,7 @@ async def deduplicate_node(state: WorldGamesState) -> Dict[str, Any]:
             ).first()
 
             if existing_playbook and state.get("target_genre"):
-                return {"is_duplicate": True, "status": "DUPLICATE_REJECTED"}
+                return _reject_story(db)
             if existing_playbook:
                 topic_name = topic.get("name", "")
                 logger.info(
@@ -134,7 +140,7 @@ async def deduplicate_node(state: WorldGamesState) -> Dict[str, Any]:
                 logger.warning(
                     f"[Workflow] Playbook already exists for '{topic_name}' and no new live news was found. Ending pipeline."
                 )
-                return {"is_duplicate": True, "status": "DUPLICATE_REJECTED"}
+                return _reject_story(db)
             return {"is_duplicate": False, "status": "NOVEL_PLAYBOOK"}
     finally:
         db.close()

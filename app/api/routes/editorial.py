@@ -1,5 +1,5 @@
 """Authenticated editorial inventory and actions, independent of cached public feeds."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import shutil
 from typing import Literal
@@ -145,3 +145,10 @@ async def replace_image(article_id: int):
         db.commit()
     cache_service.invalidate()
     return {"updated": 1}
+
+@router.get("/dedup-report")
+def dedup_report(response: Response, day: date | None = None):
+    from app.services.dedup_report import daily_report
+    response.headers["Cache-Control"] = "private, no-store"
+    with SessionLocal() as db:
+        return daily_report(db, day)

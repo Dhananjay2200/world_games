@@ -1,3 +1,4 @@
+import DedupReport from './DedupReport';
 import MediaPage from './MediaPage';
 import React, { useState } from 'react';
 import { Pause, Play, RefreshCw } from 'lucide-react';
@@ -94,7 +95,7 @@ export default function PipelinePage({ articles, automationStatus, onToggleAutop
           {providers.map(p => <div key={p.name} className="wg-surface p-3 flex justify-between gap-3"><span>{p.name}</span><strong>{p.status}</strong></div>)}
         </>}
       </section>
-      {tab === 'dedup' && <MediaPage duplicatesOnly />}
+      {tab === 'dedup' && <><DedupReport /><MediaPage duplicatesOnly /></>}
     </div>
   );
 }

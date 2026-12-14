@@ -138,3 +138,11 @@ class ReaderUser(Base):
     name = Column(String(160), nullable=True)
     google_sub = Column(String(120), unique=True, nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+class DedupDecision(Base):
+    __tablename__ = "dedup_decisions"
+
+    id = Column(Integer, primary_key=True)
+    layer = Column(String(2), nullable=False)
+    action = Column(String(20), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)

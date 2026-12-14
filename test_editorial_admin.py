@@ -106,6 +106,32 @@ class EditorialTests(TestCase):
             self.assertEqual([t["target_today"] for t in stats["topics"]], [100,100])
             self.assertEqual(stats["next_topic"], items[0]["name"])
 
+    def test_four_layer_audit(self):
+        from datetime import datetime, timedelta
+        from app.database.models import GameArticle, ArticleResearch
+        from app.graph.nodes import _reject_story
+        url = self.root + "dedup-report"
+        self.assertEqual(self.client.get(url).json()["comparisons"], 0)
+        with self.session() as db:
+            for i in (1, 2):
+                item = db.get(GameArticle, i)
+                item.status = "PUBLISHED"
+                item.published_at = datetime.utcnow() - timedelta(days=2-i)
+                item.topic_id = 1
+                item.content = "one two three four five six " + str(i)
+                item.title = "The new game rules"
+                db.add(ArticleResearch(article_id=i, citations='["https://example.org/news?utm_id=%d"]' % i))
+            db.commit()
+            _reject_story(db)
+        result = self.client.get(url).json()
+        self.assertEqual(result["matches"], dict(L1=1, L2=1, L3=1, L4=1))
+        self.assertEqual(result["story_drops"], 1)
+        self.assertEqual(result["samples"][0]["body"], 0.5)
+        self.assertEqual(result["flagged"][0]["ids"], [2, 1])
+        self.assertEqual(self.client.get(url+"?day=2000-01-01").json()["published"], 0)
+        self.client.headers.pop("Authorization")
+        self.assertEqual(self.client.get(url).status_code, 401)
+
     def test_inventory_and_preview(self):
         result = self.client.get(self.url).json()
         self.assertEqual([a["status"] for a in result["articles"]], ["IN_REVIEW", "IN_REVIEW", "READY", "DRAFT"])
