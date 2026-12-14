@@ -118,7 +118,7 @@ class PublisherService:
             meta_description=seo_data.get("meta_description", "")[:500],
             summary=article_data.get("summary", ""),
             content=article_data["content"],
-            category=topic.category,
+            category=topic_data["category"],
             origin_region=topic.origin_region,
             origin_country=topic.origin_country,
             score=score,

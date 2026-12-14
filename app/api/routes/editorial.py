@@ -1,4 +1,4 @@
-﻿"""Authenticated editorial inventory and actions, independent of cached public feeds."""
+"""Authenticated editorial inventory and actions, independent of cached public feeds."""
 from datetime import datetime, timedelta, timezone
 import json
 import shutil
@@ -13,20 +13,12 @@ from app.api.routes.auth import require_admin
 from app.database.models import GameArticle, QualityEvaluation, SystemSetting
 from app.database.session import SessionLocal
 from app.services.cache_service import cache_service
-from app.services.discovery_service import GAME_CATEGORIES
+from app.services.topic_cycles import publishing_categories as categories, WORLD_GAME_TOPICS
 from app.services.image_identity import ImageIndex, reserve_image
 from app.services.image_service import ImageService
 from app.services.publisher_service import serialize_article
 
 router = APIRouter(prefix="/admin-ops", tags=["Editorial"], dependencies=[Depends(require_admin)])
-
-
-def categories(db):
-    saved = db.query(SystemSetting).filter_by(key="editorial_categories").first()
-    if saved:
-        return json.loads(saved.value)
-    return [{"id": f"category-{i}", "name": name, "showInMenu": True, "isDefault": i == 0,
-             "order": i, "seoIntro": "", "dailySharePct": 0} for i, name in enumerate(GAME_CATEGORIES)]
 
 
 class Category(BaseModel):
@@ -35,6 +27,7 @@ class Category(BaseModel):
     showInMenu: bool
     isDefault: bool
     seoIntro: str = ""
+    inCycle: bool | None = None
     dailySharePct: int = Field(default=0, ge=0, le=100)
 
 
@@ -43,6 +36,14 @@ def save_categories(items: list[Category]):
     names = {item.name.strip().casefold() for item in items}
     if not names or "" in names or len(names) != len(items) or len({i.id for i in items}) != len(items):
         raise HTTPException(400, "Use unique nonempty category names.")
+    core = {t["name"] for t in WORLD_GAME_TOPICS}
+    if not core.issubset({i.name.strip() for i in items}):
+        raise HTTPException(400, "Keep the seven built-in topics. Disable scheduling to pause one.")
+    for item in items:
+        if item.inCycle is None:
+            item.inCycle = item.name.strip() in core
+    if not any(i.inCycle for i in items):
+        raise HTTPException(400, "Select at least one publishing topic.")
     data = [dict(item.model_dump(), order=i, name=item.name.strip()) for i, item in enumerate(items)]
     with SessionLocal() as db:
         saved = db.query(SystemSetting).filter_by(key="editorial_categories").first()
@@ -51,7 +52,7 @@ def save_categories(items: list[Category]):
             db.add(saved)
         saved.value = json.dumps(data)
         db.commit()
-    return data
+        return categories(db)
 
 
 @router.get("/inventory")

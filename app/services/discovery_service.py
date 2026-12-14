@@ -130,7 +130,8 @@ class DiscoveryService:
             cur_genre = target_genre or (genre if attempt == 0 else random.choice(GAME_CATEGORIES))
 
             prompt = f"""You are a global sports historian and traditional games ethnographer.
-Identify 1 specific, real-world game or sport from the following parameters:
+Identify one real game in the requested category. For Guides & Tips and Game Profiles,
+choose a specific released video game. For other categories choose a matching game or sport.
 - Region: {cur_region}
 - Category: {cur_genre}
 
@@ -158,7 +159,7 @@ Do not include markdown code fences or other text."""
                 data = json.loads(content)
 
                 c_key = generate_canonical_key(data["name"])
-                if c_key not in existing_canonical:
+                if c_key and c_key not in existing_canonical and data.get("category", cur_genre) == cur_genre:
                     return {
                         "name": data["name"],
                         "canonical_name": c_key,
@@ -170,6 +171,9 @@ Do not include markdown code fences or other text."""
                 avoid_sample = f"{avoid_sample}, {data['name']}"
             except Exception as e:
                 logger.warning(f"LLM discovery attempt {attempt + 1} error: {e}")
+
+        if target_genre:
+            raise ValueError(f"No unused game found for {target_genre}")
 
         # 3. Fallback to any unused seed game across any region/genre
         for seed in CURATED_SEED_GAMES:

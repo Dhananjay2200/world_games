@@ -1,5 +1,5 @@
-﻿import unittest
-from unittest.mock import patch
+import unittest
+from unittest.mock import mock_open, patch
 from fastapi import HTTPException
 from app.main import app
 from app.services import ga4
@@ -12,7 +12,8 @@ class GoogleTrafficTests(unittest.TestCase):
         self.assertNotIn("/api/v1/analytics/traffic", paths)
 
     @patch.object(ga4, "get_settings")
-    @patch.object(ga4.service_account.Credentials, "from_service_account_file")
+    @patch.object(ga4, "open", mock_open(read_data='{"type":"service_account"}'), create=True)
+    @patch.object(ga4.google.auth, "load_credentials_from_dict", return_value=(object(), None))
     @patch.object(ga4, "AuthorizedSession")
     def test_google_breakdowns_and_access_error(self, session, credentials, settings):
         settings.return_value.GA4_PROPERTY_ID = "123"

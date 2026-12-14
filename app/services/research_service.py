@@ -162,16 +162,10 @@ class ResearchService:
             article_type=article_type,
             news_angle=news_angle,
         )
-        espn_data = (
-            await self.fetch_espn_news(topic_name, news_angle=news_angle)
-            if article_type == "NEWS"
-            else []
-        )
-        apitube_data = (
-            await self.fetch_apitube_news(topic_name, news_angle=news_angle)
-            if article_type == "NEWS"
-            else []
-        )
+        from app.services.gaming_news_service import GOOGLE_NEWS_QUERIES
+        sports_news = article_type == "NEWS" and category not in GOOGLE_NEWS_QUERIES
+        espn_data = await self.fetch_espn_news(topic_name, news_angle=news_angle) if sports_news else []
+        apitube_data = await self.fetch_apitube_news(topic_name, news_angle=news_angle) if sports_news else []
 
         live_news = espn_data + apitube_data
 

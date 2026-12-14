@@ -81,6 +81,8 @@ async def deduplicate_node(state: WorldGamesState) -> Dict[str, Any]:
                 GameArticle.status == "PUBLISHED"
             ).first()
 
+            if existing_playbook and state.get("target_genre"):
+                return {"is_duplicate": True, "status": "DUPLICATE_REJECTED"}
             if existing_playbook:
                 topic_name = topic.get("name", "")
                 logger.info(
@@ -151,6 +153,11 @@ async def research_node(state: WorldGamesState) -> Dict[str, Any]:
         article_type=state.get("article_type", "PLAYBOOK"),
         news_angle=state.get("news_angle"),
     )
+    if state.get("news_source_url"):
+        url = state["news_source_url"]
+        source = {"title": state["news_angle"], "url": url, "content": "", "source": "Gaming feed"}
+        dossier["live_news"].insert(0, source)
+        dossier["citations"].insert(0, url)
     return {"research": dossier}
 
 

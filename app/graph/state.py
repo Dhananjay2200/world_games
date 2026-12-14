@@ -13,6 +13,7 @@ class WorldGamesState(TypedDict, total=False):
     target_genre: Optional[str]
     publish_mode: str
     article_type: Optional[str]  # "PLAYBOOK" or "NEWS"
+    news_source_url: Optional[str]
     news_angle: Optional[str]    # Custom news headline/event angle
     is_duplicate: bool
     

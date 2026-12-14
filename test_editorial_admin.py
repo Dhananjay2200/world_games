@@ -41,6 +41,71 @@ class EditorialTests(TestCase):
                     {"title": f"Story {n}", "content": "Article body"}, {"slug": f"story-{n}"}, {},
                     {"passed": n < 2}, publish_mode=mode)
 
+    def test_daily_rotation_and_retries(self):
+        from app.services.topic_cycles import get_topic_cycle_stats, pick_next_round_robin_topic
+        from app.database.models import GameArticle
+        from datetime import datetime
+        with self.session() as db:
+            stats = get_topic_cycle_stats(db)
+            self.assertEqual([t["target_today"] for t in stats["topics"]], [29]*4 + [28]*3)
+            missed = pick_next_round_robin_topic(db)
+            for i in range(200):
+                topic = pick_next_round_robin_topic(db)
+                self.assertEqual(topic["written_today"], i//7)
+                if i == 6:
+                    self.assertEqual(missed["key"], topic["key"])
+                db.add(GameArticle(topic_id=1, category=topic["name"], status="PUBLISHED",
+                                   title="Test", slug=f"rotation-{i}", content="Text",
+                                   meta_description="", summary="", origin_region="Global",
+                                   origin_country="Global", published_at=datetime.utcnow()))
+                db.commit()
+            self.assertIsNone(pick_next_round_robin_topic(db))
+            self.assertEqual(get_topic_cycle_stats(db)["completed_cycles"], 29)
+
+    def test_extra_slots_rotate_over_week(self):
+        from app.services.topic_cycles import get_topic_cycle_stats
+        from datetime import datetime, timedelta
+        from collections import Counter
+        counts = Counter()
+        with self.session() as db:
+            for i in range(7):
+                start = datetime(2026, 1, 1, 18, 30) + timedelta(days=i)
+                with patch("app.services.topic_cycles._ist_today_start_utc", return_value=start):
+                    stats = get_topic_cycle_stats(db)
+                    counts.update({t["key"]: t["target_today"] for t in stats["topics"]})
+        self.assertEqual(set(counts.values()), {200})
+
+    def test_release_feed_falls_back_after_filtering(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from app.services.gaming_news_service import GamingNewsService
+        service = GamingNewsService()
+        service.fetch_steam_news = AsyncMock(return_value=[])
+        service.fetch_console_rss = AsyncMock(return_value=[])
+        service.fetch_google_news_rss = AsyncMock(return_value=[
+            {"news_angle": "Old release", "url": "https://example.org/old"},
+            {"news_angle": "Balance patch", "url": "https://example.org/patch"},
+        ] * 4)
+        service.fetch_gdelt_gaming = AsyncMock(return_value=[
+            {"news_angle": "Game launch", "url": "https://example.org/game"},
+        ])
+        item = asyncio.run(service.pick_fresh_gaming_story("Releases", {"Old release"}))
+        self.assertEqual(item["news_angle"], "Game launch")
+        self.assertEqual(item["category"], "Releases")
+
+    def test_category_rotation(self):
+        from app.services.topic_cycles import get_topic_cycle_stats
+        items = self.client.get(self.url).json()["categories"]
+        for c in items:
+            c["inCycle"] = False
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 400)
+        items[0]["inCycle"] = items[1]["inCycle"] = True
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 200)
+        with self.session() as db:
+            stats = get_topic_cycle_stats(db)
+            self.assertEqual([t["target_today"] for t in stats["topics"]], [100,100])
+            self.assertEqual(stats["next_topic"], items[0]["name"])
+
     def test_inventory_and_preview(self):
         result = self.client.get(self.url).json()
         self.assertEqual([a["status"] for a in result["articles"]], ["IN_REVIEW", "IN_REVIEW", "READY", "DRAFT"])

@@ -1,8 +1,188 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Star, Trash2 } from 'lucide-react';
 
 
-export default function CategoriesPage({ initialCategories = [], onSave }) {
+import { CheckCircle2, Clock, Layers, RefreshCw, Repeat } from 'lucide-react';
+import { apiUrl } from '../../config';
+
+export default function CategoriesPage({ initialCategories, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const requestId = useRef(0);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadCycles = useCallback(async () => {
+    const id = ++requestId.current;
+    setError('');
+    try {
+      const res = await fetch(apiUrl('/api/v1/automation/topic-cycles'), { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (id === requestId.current) setData(json);
+    } catch (err) {
+      if (id === requestId.current) setError(err?.message || 'Failed to load topic cycles.');
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCycles();
+    const timer = setInterval(loadCycles, 15000);
+    return () => clearInterval(timer);
+  }, [loadCycles]);
+
+  const topics = data?.topics || [];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold">Category and Tag</h1>
+          <p className="text-xs text-[var(--wg-muted)]">
+            Each full round covers all {data?.total_topics ?? '...'} enabled categories once. Extra slots rotate daily at midnight IST.
+          </p>
+        </div>
+        <button type="button" aria-expanded={editing} aria-controls="category-editor" onClick={() => setEditing(value => !value)} className="ml-auto rounded-xl bg-[#7C3AED] px-4 py-3 text-xs font-semibold text-white">{editing ? 'Hide editor' : 'Add or edit categories'}</button>
+        <button
+          type="button"
+          onClick={loadCycles}
+          className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:border-[#7C3AED]"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-[#7C3AED]" /> Refresh
+        </button>
+      </div>
+
+      <div id="category-editor" hidden={!editing}>
+        {initialCategories.length ? (
+          <CategoryEditor initialCategories={initialCategories} onSave={async items => {
+            const saved = await onSave(items);
+            await loadCycles();
+            return saved;
+          }} />
+        ) : <p>Waiting for category settings...</p>}
+      </div>
+
+      <h2 className="font-display text-base font-bold">Publishing tracker</h2>
+      {error && (
+        <div className="rounded-[12px] border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-400 font-semibold">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="wg-surface p-4 space-y-1">
+          <div className="flex items-center justify-between text-xs text-[var(--wg-muted)]">
+            <span>Current Cycle</span>
+            <Repeat className="w-4 h-4 text-[#7C3AED]" />
+          </div>
+          <p className="font-display text-2xl font-bold">
+            {data ? `${data.current_cycle} / ${data.total_cycles}` : '-'}
+          </p>
+          <p className="text-[11px] text-[var(--wg-muted)]">
+            Completed today: {data?.completed_cycles ?? 0}
+          </p>
+        </div>
+
+        <div className="wg-surface p-4 space-y-1">
+          <div className="flex items-center justify-between text-xs text-[var(--wg-muted)]">
+            <span>Published / Target</span>
+            <CheckCircle2 className="w-4 h-4 text-[#A3E635]" />
+          </div>
+          <p className="font-display text-2xl font-bold">
+            {data ? `${data.published_today} / ${data.daily_limit}` : '-'}
+          </p>
+          <p className="text-[11px] text-[var(--wg-muted)]">Today (IST) / {data?.outside_cycle ?? 0} outside rotation</p>
+        </div>
+
+        <div className="wg-surface p-4 space-y-1">
+          <div className="flex items-center justify-between text-xs text-[var(--wg-muted)]">
+            <span>Next category</span>
+            <Clock className="w-4 h-4 text-[#7C3AED]" />
+          </div>
+          <p className="font-display text-xl font-bold truncate">
+            {data?.next_topic || (data ? 'Quota Reached' : '-')}
+          </p>
+          <p className="text-[11px] text-[var(--wg-muted)]">Next scheduled category</p>
+        </div>
+
+        <div className="wg-surface p-4 space-y-1">
+          <div className="flex items-center justify-between text-xs text-[var(--wg-muted)]">
+            <span>All-Time Published</span>
+            <Layers className="w-4 h-4 text-[#A3E635]" />
+          </div>
+          <p className="font-display text-2xl font-bold">
+            {data ? data.total_published_all_time.toLocaleString() : '-'}
+          </p>
+          <p className="text-[11px] text-[var(--wg-muted)]">Total published articles</p>
+        </div>
+      </div>
+
+      <div className="wg-surface overflow-x-auto">
+        {loading && !data ? (
+          <p className="p-6 text-xs text-[var(--wg-muted)]">Loading publishing progress...</p>
+        ) : (
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-[var(--wg-border)] text-[var(--wg-muted)] uppercase text-[11px]">
+              <tr>
+                <th className="p-3.5">#</th>
+                <th className="p-3.5">Category</th>
+                <th className="p-3.5">Type</th>
+                <th className="p-3.5">Published / Target</th>
+                <th className="p-3.5">Progress</th>
+                <th className="p-3.5 text-right">All-Time Published</th>
+                <th className="p-3.5 text-right">Cycle #{data?.current_cycle ?? 1} Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--wg-border)]">
+              {topics.map((t) => {
+                const pct = t.target_today > 0 ? Math.min(100, Math.round((t.written_today / t.target_today) * 100)) : 0;
+                return (
+                  <tr key={t.key} className="hover:bg-[var(--wg-input-bg)]/40">
+                    <td className="p-3.5 font-mono text-[var(--wg-muted)]">{t.order}</td>
+                    <td className="p-3.5 font-semibold text-[var(--wg-text)]">{t.name}</td>
+                    <td className="p-3.5">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--wg-input-bg)] border border-[var(--wg-border)]">
+                        {t.article_type}
+                      </span>
+                    </td>
+                    <td className="p-3.5 font-mono font-bold">
+                      {t.written_today} / {t.target_today}
+                    </td>
+                    <td className="p-3.5 w-40">
+                      <div className="h-2 rounded-full bg-[var(--wg-input-bg)] overflow-hidden">
+                        <div className="h-full bg-[#7C3AED]" style={{ width: `${pct}%` }} />
+                      </div>
+                    </td>
+                    <td className="p-3.5 text-right font-mono">{t.total_written.toLocaleString()}</td>
+                    <td className="p-3.5 text-right">
+                      {t.is_next ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#7C3AED] text-white">
+                          Up Next
+                        </span>
+                      ) : t.in_current_cycle_done ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#A3E635]/20 text-[#A3E635]">
+                          Done
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[var(--wg-input-bg)] text-[var(--wg-muted)]">
+                          Pending
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CategoryEditor({ initialCategories = [], onSave }) {
   const [cats, setCats] = useState(() => initialCategories);
   const [newName, setNewName] = useState('');
 
@@ -28,20 +208,16 @@ export default function CategoriesPage({ initialCategories = [], onSave }) {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold">Categories &amp; Tags</h1>
-        <p className="text-xs text-[var(--wg-muted)]">Menu order and visibility apply on the next site load. Names do not reclassify existing articles. Daily share and SEO intro are planning fields.</p>
-      </div>
-
-      <div className="flex items-center gap-3 text-sm">
-        <button type="button" onClick={save} disabled={busy} className="rounded-lg px-4 py-2 bg-[#7C3AED] text-white">Save categories</button>
-        <span role="status">{note}</span>
-      </div>
+    <fieldset disabled={busy} className="min-w-0 space-y-4">
+      <p className="text-xs text-[var(--wg-muted)]">Publishing gives a category an equal share of the daily target. Menu visibility is independent. Renaming keeps existing articles in their original category.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (!newName.trim()) return;
+          if (cats.some(c => c.name.trim().toLowerCase() === newName.trim().toLowerCase())) {
+            setNote('This category already exists.');
+            return;
+          }
           persist([
             ...cats,
             {
@@ -50,26 +226,31 @@ export default function CategoriesPage({ initialCategories = [], onSave }) {
               slug: newName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
               isDefault: false,
               showInMenu: true,
-              dailySharePct: 5,
+              inCycle: true,
               seoIntro: `Guides & updates for ${newName.trim()}.`,
               order: cats.length,
             },
           ]);
           setNewName('');
         }}
-        className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4 flex gap-2 max-w-xl"
+        className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4 flex flex-wrap gap-2 max-w-xl"
       >
         <input
           type="text"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           placeholder="New category name…"
-          className="h-10 flex-1 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-xs outline-none"
+          className="h-10 min-w-0 flex-1 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-xs outline-none"
         />
         <button type="submit" className="h-10 rounded-[12px] bg-[#7C3AED] px-4 text-xs font-semibold text-white inline-flex items-center gap-1 cursor-pointer">
           <Plus className="w-4 h-4" /> Add
         </button>
       </form>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <button type="button" onClick={save} disabled={busy || !cats.length} className="rounded-lg px-4 py-2 bg-[#7C3AED] text-white disabled:opacity-50">{busy ? 'Saving...' : 'Save categories'}</button>
+        <span role="status">{note}</span>
+        <span className="text-xs text-[var(--wg-muted)]">{cats.filter(c => c.inCycle).length} selected for publishing</span>
+      </div>
 
       <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] overflow-x-auto">
         <table className="w-full text-xs">
@@ -78,7 +259,7 @@ export default function CategoriesPage({ initialCategories = [], onSave }) {
               <th className="p-3">Order</th>
               <th className="p-3">Name &amp; SEO Intro</th>
               <th className="p-3">Menu</th>
-              <th className="p-3">Daily Share %</th>
+              <th className="p-3">Publishing</th>
               <th className="p-3 text-right">Actions</th>
             </tr>
           </thead>
@@ -92,7 +273,7 @@ export default function CategoriesPage({ initialCategories = [], onSave }) {
                 <td className="p-3 space-y-1">
                   <input
                     type="text"
-                    value={c.name}
+                    readOnly={c.core} value={c.name}
                     onChange={(e) => persist(cats.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)))}
                     className="font-semibold bg-transparent w-full outline-none"
                   />
@@ -107,14 +288,11 @@ export default function CategoriesPage({ initialCategories = [], onSave }) {
                   <input type="checkbox" checked={c.showInMenu} onChange={(e) => persist(cats.map((x) => (x.id === c.id ? { ...x, showInMenu: e.target.checked } : x)))} />
                 </td>
                 <td className="p-3">
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={c.dailySharePct}
-                    onChange={(e) => persist(cats.map((x) => (x.id === c.id ? { ...x, dailySharePct: Number(e.target.value) } : x)))}
-                    className="w-16 rounded-lg border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-2 py-1"
-                  />
+                  <label className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <input type="checkbox" checked={!!c.inCycle}
+                      onChange={(e) => persist(cats.map(x => x.id === c.id ? {...x, inCycle: e.target.checked} : x))} />
+                    {c.cycleType === 'NEWS' ? 'News' : 'Playbook'}
+                  </label>
                 </td>
                 <td className="p-3 text-right">
                   <div className="inline-flex items-center gap-2">
@@ -130,11 +308,11 @@ export default function CategoriesPage({ initialCategories = [], onSave }) {
                     <button
                       type="button"
                       onClick={() => {
-                        if (cats.length > 1 && window.confirm('Reassign articles and delete category?')) {
+                        if (cats.length > 1 && window.confirm('Remove category? Existing articles keep their category.')) {
                           persist(cats.filter((x) => x.id !== c.id));
                         }
                       }}
-                      className="p-1.5 text-red-400 cursor-pointer"
+                      disabled={c.core} className="p-1.5 text-red-400 cursor-pointer disabled:invisible"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -145,6 +323,6 @@ export default function CategoriesPage({ initialCategories = [], onSave }) {
           </tbody>
         </table>
       </div>
-    </div>
+    </fieldset>
   );
 }

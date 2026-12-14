@@ -111,11 +111,13 @@ async def run_single_game_workflow(
     article_type: str = "PLAYBOOK",
     news_angle: Optional[str] = None,
     publish_mode: str = "publish",
+    news_source_url: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Convenience helper to run a full cycle for a playbook or news story."""
     initial_state: WorldGamesState = {
         "article_type": article_type,
         "news_angle": news_angle,
+        "news_source_url": news_source_url,
         "publish_mode": publish_mode,
         "max_revisions": 2,
         "revision_count": 0,

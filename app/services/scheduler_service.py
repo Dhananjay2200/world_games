@@ -5,14 +5,13 @@ tracking daily quotas, 24-hour reset windows, and interval triggers.
 """
 
 import asyncio
-from datetime import datetime, date, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Optional
 from app.database.session import SessionLocal
 from app.database.models import AutomationState
 from app.services.cache_service import cache_service
 from app.utils.logging import logger
 
-IST = timezone(timedelta(hours=5, minutes=30))
 
 _scheduler_task: Optional[asyncio.Task] = None
 _stop_event = asyncio.Event()
@@ -138,13 +137,9 @@ class SchedulerService:
         return True
 
     @staticmethod
-    async def _pick_auto_news_candidate(db, prefer_source: str = "espn", topic_category: str = "Game News") -> Optional[dict]:
-        """Selects a fresh gaming/esports/console headline using free zero-key APIs (Steam, PS5, Xbox, Google News RSS, GDELT), with ESPN/APITube fallback."""
+    async def _pick_auto_news_candidate(db, topic_category: str = "Game News") -> Optional[dict]:
         import json
-        from app.config import get_settings
         from app.database.models import GameArticle, SystemSetting
-        from app.services.apitube_service import APITubeNewsService
-        from app.services.espn_news_service import ESPNNewsService
         from app.services.gaming_news_service import GamingNewsService
 
         recent_news = (
@@ -168,17 +163,6 @@ class SchedulerService:
             topic_category=topic_category,
             existing_titles=existing_titles,
         )
-        if not candidate:
-            if prefer_source == "espn":
-                candidate = await ESPNNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
-                if not candidate and (get_settings().API_TUBE_KEY or "").strip():
-                    candidate = await APITubeNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
-            else:
-                if (get_settings().API_TUBE_KEY or "").strip():
-                    candidate = await APITubeNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
-                if not candidate:
-                    candidate = await ESPNNewsService().pick_fresh_sports_story(existing_titles=existing_titles)
-
         if candidate and candidate.get("news_angle"):
             angle_norm = candidate["news_angle"].lower().strip()
             _dispatched_news_angles.add(angle_norm)
@@ -218,122 +202,40 @@ class SchedulerService:
         if not await SchedulerService._sleep_checking_db(12):
             return
 
-        cycle_idx = 0
         while not _stop_event.is_set():
-            db = SessionLocal()
             try:
-                state = db.query(AutomationState).first()
-                from app.database.models import GameArticle
-                now_ist = datetime.now(IST)
-                today_str = now_ist.date().isoformat()
-                today_start_utc = datetime(now_ist.year, now_ist.month, now_ist.day, tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
-                published_today = (
-                    db.query(GameArticle)
-                    .filter(GameArticle.status == "PUBLISHED", GameArticle.published_at >= today_start_utc)
-                    .count()
-                )
-
-                # Sync daily_count with actual PUBLISHED articles today (IST)
-                if state and (state.last_reset_date != today_str or int(state.daily_count or 0) != published_today):
-                    state.daily_count = published_today
-                    state.last_reset_date = today_str
-                    db.commit()
-
-                daily_count = published_today
-                daily_limit = state.daily_limit if state else 200
-
-                if daily_count >= daily_limit:
-                    logger.info(f"Daily quota reached ({daily_count}/{daily_limit}). Sleeping until next window.")
-                    if state and not _stop_event.is_set():
+                with SessionLocal() as db:
+                    from app.services.topic_cycles import pick_next_round_robin_topic
+                    state = db.query(AutomationState).first()
+                    if not state or not state.is_running:
+                        break
+                    topic = pick_next_round_robin_topic(db, state.daily_limit)
+                    if not topic:
                         state.next_run_at = None
                         db.commit()
-                        cache_service.invalidate("stats:")
-                    db.close()
-                    await asyncio.wait_for(_stop_event.wait(), timeout=600)
+                if not topic:
+                    if not await SchedulerService._sleep_checking_db(60):
+                        break
                     continue
 
-                from app.services.topic_cycles import pick_next_round_robin_topic
-                rr_topic = pick_next_round_robin_topic(db, daily_limit=daily_limit)
-                rr_name = rr_topic["name"]
-                rr_type = rr_topic["article_type"]
-                rr_region = rr_topic["region"]
-                rr_country = rr_topic["country"]
-                run_news_next = (rr_type == "NEWS")
-                news_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
-                candidate = (
-                    await SchedulerService._pick_auto_news_candidate(db, prefer_source=news_source, topic_category=rr_name)
-                    if run_news_next
-                    else None
-                )
-            finally:
-                db.close()
-
-            try:
-                if run_news_next:
-                    if candidate:
-                        logger.info(
-                            f"[Scheduler] Round-Robin Topic '{rr_name}' ({rr_topic['written_today'] + 1}/{rr_topic['target_today']}) "
-                            f"-> LIVE NEWS ({news_source.upper()}) [{daily_count + 1}/{daily_limit}]: '{candidate['news_angle'][:60]}...'"
-                        )
-                        await run_single_game_workflow(
-                            topic_name=candidate["topic_name"],
-                            category=rr_name,
-                            region=rr_region or candidate["region"],
-                            country=rr_country or candidate["country"],
-                            article_type="NEWS",
-                            news_angle=candidate["news_angle"],
-                        )
-                    else:
-                        logger.info(
-                            f"[Scheduler] Round-Robin Topic '{rr_name}' ({rr_topic['written_today'] + 1}/{rr_topic['target_today']}) "
-                            f"-> generating fresh {rr_name} article [{daily_count + 1}/{daily_limit}]..."
-                        )
-                        await run_single_game_workflow(
-                            category=rr_name,
-                            region=rr_region,
-                            country=rr_country,
-                            article_type="PLAYBOOK",
-                        )
-                else:
-                    logger.info(
-                        f"[Scheduler] Round-Robin Topic '{rr_name}' ({rr_topic['written_today'] + 1}/{rr_topic['target_today']}) "
-                        f"-> running PLAYBOOK [{daily_count + 1}/{daily_limit}]..."
+                logger.info(f"Scheduling {topic['name']} ({topic['written_today']+1}/{topic['target_today']})")
+                candidate = {}
+                if topic["article_type"] == "NEWS":
+                    with SessionLocal() as db:
+                        candidate = await SchedulerService._pick_auto_news_candidate(
+                            db, topic_category=topic["name"])
+                if candidate is None:
+                    logger.warning(f"No fresh story for {topic['name']}. Retrying within this round.")
+                elif not _stop_event.is_set():
+                    await run_single_game_workflow(
+                        topic_name=candidate.get("topic_name"),
+                        category=topic["category"],
+                        region=topic["region"] if candidate else None,
+                        country=topic["country"] if candidate else None,
+                        article_type=topic["article_type"],
+                        news_angle=candidate.get("news_angle"),
+                        news_source_url=candidate.get("url"),
                     )
-                    pb_result = await run_single_game_workflow(
-                        category=rr_name,
-                        region=rr_region,
-                        country=rr_country,
-                        article_type="PLAYBOOK",
-                    )
-                    pb_status = pb_result.get("status") if pb_result else None
-                    pb_topic = (pb_result.get("topic") or {}).get("name", "Unknown") if pb_result else "Unknown"
-
-                    if pb_status == "PLAYBOOK_EXISTS_SWITCHED_TO_NEWS":
-                        logger.info(
-                            f"[Scheduler] Playbook for '{pb_topic}' already exists -> moved to latest NEWS: "
-                            f"'{(pb_result.get('article') or {}).get('title', pb_result.get('news_angle', ''))[:70]}'"
-                        )
-                    elif pb_status == "DUPLICATE_REJECTED":
-                        fallback_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
-                        db_cand = SessionLocal()
-                        try:
-                            candidate = await SchedulerService._pick_auto_news_candidate(db_cand, prefer_source=fallback_source, topic_category=rr_name)
-                        finally:
-                            db_cand.close()
-                        if candidate:
-                            logger.info(
-                                f"[Scheduler] Playbook for '{pb_topic}' already exists -> moving to NEWS under '{rr_name}': '{candidate['news_angle'][:60]}...'"
-                            )
-                            await run_single_game_workflow(
-                                topic_name=candidate["topic_name"],
-                                category=rr_name,
-                                region=rr_region or candidate["region"],
-                                country=rr_country or candidate["country"],
-                                article_type="NEWS",
-                                news_angle=candidate["news_angle"],
-                            )
-
-                cycle_idx += 1
 
                 # Re-query fresh state and update next run time only if still active
                 if not _stop_event.is_set():

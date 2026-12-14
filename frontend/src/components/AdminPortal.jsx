@@ -10,7 +10,6 @@ const GeneratePage = lazy(() => import('../admin/pages/GeneratePage'));
 const CategoriesPage = lazy(() => import('../admin/pages/CategoriesPage'));
 const MediaPage = lazy(() => import('../admin/pages/MediaPage'));
 const PipelinePage = lazy(() => import('../admin/pages/PipelinePage'));
-const TopicCyclesPage = lazy(() => import('../admin/pages/TopicCyclesPage'));
 const AnalyticsPage = lazy(() => import('../admin/pages/AnalyticsPage'));
 const SourceRequestsPage = lazy(() => import('../admin/pages/SourceRequestsPage'));
 const SettingsPage = lazy(() => import('../admin/pages/SettingsPage'));
@@ -148,7 +147,11 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   };
 
   const generate = async ({ brief, category, mode = 'publish' } = {}) => {
-    const data = await request('workflow/run', { name: brief, category, mode, article_type: 'PLAYBOOK' });
+    const news = inventory.categories?.find(c => c.name === category)?.cycleType === 'NEWS';
+    const data = await request('workflow/run', {
+      name: news ? category : brief, category, mode,
+      article_type: news ? 'NEWS' : 'PLAYBOOK', news_angle: news ? brief : undefined,
+    });
     const run = data.workflow_result;
     if (!run?.published_article_id) throw new Error(run?.status || 'Workflow did not save an article.');
     await loadAll({ silent: true });
@@ -351,7 +354,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 onTriggerGenerate={generate}
               />
             ) : activeTab === 'categories' ? (
-              <CategoriesPage initialCategories={inventory.categories || []} onSave={async items => {
+              <CategoriesPage key={inventory.categories?.length ? "loaded" : "loading"} initialCategories={inventory.categories || []} onSave={async items => {
                 const saved = await request('admin-ops/categories', items, 'PUT');
                 setInventory(prev => ({ ...prev, categories: saved }));
                 return saved;
@@ -377,8 +380,6 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 articles={articles}
                 onTriggerSingle={() => generate()}
               />
-            ) : activeTab === 'cycles' ? (
-              <TopicCyclesPage />
             ) : activeTab === 'analytics' ? (
               <AnalyticsPage />
             ) : activeTab === 'sources' ? (

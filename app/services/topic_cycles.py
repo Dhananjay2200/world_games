@@ -7,13 +7,14 @@ article target equally across them.
 from __future__ import annotations
 
 import math
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.database.models import GameArticle
+from app.database.models import GameArticle, SystemSetting
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -75,111 +76,85 @@ def _ist_today_start_utc() -> datetime:
     return datetime(now_ist.year, now_ist.month, now_ist.day, tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
 
 
-def _map_article_to_topic_key(category: str, article_type: str, country: str) -> str:
-    cat = (category or "").strip().lower()
-    atype = (article_type or "").strip().upper()
-    ctry = (country or "").strip().lower()
-
-    for t in WORLD_GAME_TOPICS:
-        if cat == t["name"].lower():
-            return t["key"]
-
-    if "esport" in cat:
-        return "esports"
-    if "india" in cat or "india" in ctry:
-        return "indian_gaming"
-    if "release" in cat:
-        return "releases"
-    if "update" in cat or "patch" in cat:
-        return "updates"
-    if "guide" in cat or "tip" in cat:
-        return "guides_tips"
-    if atype == "NEWS":
-        return "game_news"
-    return "game_profiles"
+def publishing_categories(db):
+    from app.services.discovery_service import GAME_CATEGORIES
+    setting = db.query(SystemSetting).filter_by(key="editorial_categories").first()
+    rows = json.loads(setting.value) if setting else [
+        dict(id=f"category-{i}", name=name, showInMenu=True, isDefault=i == 0,
+             order=i, seoIntro="", dailySharePct=0)
+        for i, name in enumerate(GAME_CATEGORIES)
+    ]
+    core = {t["name"].casefold(): t for t in WORLD_GAME_TOPICS}
+    names = {row["name"].casefold() for row in rows}
+    for name, topic in core.items():
+        if name not in names:
+            rows.append(dict(id="core-"+topic["key"], name=topic["name"], order=len(rows),
+                             showInMenu=True, isDefault=False, seoIntro="", dailySharePct=0))
+    for row in rows:
+        topic = core.get(row["name"].casefold())
+        row.setdefault("inCycle", bool(topic))
+        row["cycleType"] = topic["article_type"] if topic else "PLAYBOOK"
+        row["core"] = bool(topic)
+    return rows
 
 
 def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]:
     limit = max(1, int(daily_limit or 200))
-    n_topics = len(WORLD_GAME_TOPICS)
-    base_share = limit // n_topics
-    remainder = limit % n_topics
-    today_start_utc = _ist_today_start_utc()
+    start = _ist_today_start_utc()
+    day = (start + timedelta(hours=5, minutes=30)).date()
+    rows = [c for c in publishing_categories(db) if c["inCycle"]]
+    base, extra = divmod(limit, len(rows))
+    offset = day.toordinal() * extra % len(rows)
+    rows = rows[offset:] + rows[:offset]
+    published = db.query(GameArticle.category, func.count(GameArticle.id)).filter(
+        GameArticle.status == "PUBLISHED")
+    totals = dict(published.group_by(GameArticle.category).all())
+    today = dict(published.filter(GameArticle.published_at >= start,
+                                  GameArticle.published_at < start + timedelta(days=1))
+                 .group_by(GameArticle.category).all())
+    count = sum(today.values())
+    topics = []
+    core = {t["name"].casefold(): t for t in WORLD_GAME_TOPICS}
+    for i, row in enumerate(rows):
+        name = row["name"]
+        topic = core.get(name.casefold(), dict(key="custom-"+row["id"], name=name,
+                         article_type="PLAYBOOK", region=None, country=None))
+        target = base + int(i < extra)
+        done = today.get(name, 0)
+        topics.append(dict(topic, category=name, order=i+1, written_today=done,
+                           target_today=target, total_written=totals.get(name, 0),
+                           remaining_today=max(0, target-done)))
 
-    today_rows = (
-        db.query(GameArticle.category, GameArticle.article_type, GameArticle.origin_country, func.count(GameArticle.id))
-        .filter(GameArticle.status == "PUBLISHED", GameArticle.published_at >= today_start_utc)
-        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.origin_country)
-        .all()
-    )
-    today_map: Dict[str, int] = {}
-    for cat, atype, ctry, cnt in today_rows:
-        k = _map_article_to_topic_key(cat, atype, ctry)
-        today_map[k] = today_map.get(k, 0) + int(cnt)
-
-    total_rows = (
-        db.query(GameArticle.category, GameArticle.article_type, GameArticle.origin_country, func.count(GameArticle.id))
-        .filter(GameArticle.status == "PUBLISHED")
-        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.origin_country)
-        .all()
-    )
-    total_map: Dict[str, int] = {}
-    for cat, atype, ctry, cnt in total_rows:
-        k = _map_article_to_topic_key(cat, atype, ctry)
-        total_map[k] = total_map.get(k, 0) + int(cnt)
-
-    all_today_published = sum(today_map.values())
-    all_time_published = sum(total_map.values())
-
-    topics_out: List[Dict[str, Any]] = []
-    for idx, t in enumerate(WORLD_GAME_TOPICS):
-        target_today = base_share + (1 if idx < remainder else 0)
-        written_today = today_map.get(t["key"], 0)
-        total_written = total_map.get(t["key"], 0)
-        topics_out.append({
-            "order": idx + 1,
-            "key": t["key"],
-            "name": t["name"],
-            "article_type": t["article_type"],
-            "region": t["region"],
-            "country": t["country"],
-            "written_today": written_today,
-            "target_today": target_today,
-            "total_written": total_written,
-            "remaining_today": max(0, target_today - written_today),
-        })
-
-    completed_cycles = min(t["written_today"] for t in topics_out) if topics_out else 0
-    total_cycles = math.ceil(limit / n_topics)
-    current_cycle = min(completed_cycles + 1, total_cycles)
-
-    # Next topic in round-robin: lowest written_today among topics still below target_today
-    eligible = [t for t in topics_out if t["written_today"] < t["target_today"]]
-    if eligible:
-        next_topic = min(eligible, key=lambda t: (t["written_today"], t["order"]))
-    else:
-        next_topic = min(topics_out, key=lambda t: (t["written_today"], t["order"]))
-
-    for t in topics_out:
-        t["in_current_cycle_done"] = t["written_today"] >= current_cycle
-        t["is_next"] = (t["key"] == next_topic["key"]) and (all_today_published < limit)
-
-    return {
-        "daily_limit": limit,
-        "total_topics": n_topics,
-        "total_cycles": total_cycles,
-        "completed_cycles": completed_cycles,
-        "current_cycle": current_cycle,
-        "published_today": all_today_published,
-        "total_published_all_time": all_time_published,
-        "next_topic": next_topic["name"] if all_today_published < limit else None,
-        "topics": topics_out,
-    }
+    rounds = math.ceil(limit / len(rows))
+    pending = [t for t in topics if t["remaining_today"]]
+    completed = min((t["written_today"] for t in pending), default=rounds)
+    current = min(completed+1, rounds)
+    # Failed attempts move to the end of the same round, without consuming quota.
+    cursor = db.query(SystemSetting).filter_by(key="cycle_last_attempt").first()
+    last = next((t["order"] for t in topics if cursor and
+                 cursor.value == f"{day}/{t['key']}"), 0)
+    candidate = next((t for t in topics[last:] + topics[:last]
+                      if t["remaining_today"] and t["written_today"] == completed), None)
+    if count >= limit:
+        candidate = None
+    for t in topics:
+        t["is_next"] = t is candidate
+        t["in_current_cycle_done"] = not t["remaining_today"] or t["written_today"] >= current
+    return dict(day=str(day), daily_limit=limit, total_topics=len(rows), total_cycles=rounds,
+                completed_cycles=completed, current_cycle=current, published_today=count,
+                outside_cycle=count-sum(t["written_today"] for t in topics),
+                total_published_all_time=sum(totals.values()), topics=topics,
+                next_topic=candidate["name"] if candidate else None)
 
 
-def pick_next_round_robin_topic(db: Session, daily_limit: int = 200) -> Dict[str, Any]:
-    stats = get_topic_cycle_stats(db, daily_limit=daily_limit)
-    eligible = [t for t in stats["topics"] if t["written_today"] < t["target_today"]]
-    if eligible:
-        return min(eligible, key=lambda t: (t["written_today"], t["order"]))
-    return min(stats["topics"], key=lambda t: (t["written_today"], t["order"]))
+def pick_next_round_robin_topic(db: Session, daily_limit: int = 200):
+    stats = get_topic_cycle_stats(db, daily_limit)
+    topic = next((t for t in stats["topics"] if t["is_next"]), None)
+    if topic:
+        cursor = db.query(SystemSetting).filter_by(key="cycle_last_attempt").first()
+        if not cursor:
+            cursor = SystemSetting(key="cycle_last_attempt")
+            db.add(cursor)
+        cursor.value = f"{stats['day']}/{topic['key']}"
+        db.commit()
+    return topic

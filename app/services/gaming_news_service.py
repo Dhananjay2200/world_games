@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Dict, List, Optional, Set
@@ -99,7 +100,7 @@ class GamingNewsService:
                         title = (ni.get("title") or "").strip()
                         if title:
                             stories.append({
-                                "topic_name": app_name,
+                                "topic_name": app_name, "url": ni.get("url"),
                                 "news_angle": f"{app_name}: {title}",
                                 "region": "Global & Multi-Regional",
                                 "country": "Global",
@@ -123,7 +124,7 @@ class GamingNewsService:
                         continue
                     for it in _parse_rss_items(r.text, limit=8):
                         stories.append({
-                            "topic_name": topic,
+                            "topic_name": topic, "url": it["url"],
                             "news_angle": f"{tag}: {it['title']}",
                             "region": "Global & Multi-Regional",
                             "country": "Global",
@@ -135,7 +136,7 @@ class GamingNewsService:
 
     async def fetch_google_news_rss(self, topic_category: str) -> List[Dict[str, str]]:
         queries = GOOGLE_NEWS_QUERIES.get(topic_category, GOOGLE_NEWS_QUERIES["Game News"])
-        q = random.choice(queries)
+        q = random.choice(queries) + " when:7d"
         encoded = urllib.parse.quote(q)
         is_india = topic_category == "Indian Gaming"
         gl = "IN" if is_india else "US"
@@ -146,10 +147,10 @@ class GamingNewsService:
             try:
                 r = await client.get(url)
                 if r.status_code == 200:
-                    for it in _parse_rss_items(r.text, limit=12):
+                    for it in _parse_rss_items(r.text, limit=60):
                         stories.append({
                             "topic_name": topic_category,
-                            "news_angle": it["title"],
+                            "news_angle": it["title"], "url": it["url"],
                             "region": "South Asia" if is_india else "Global & Multi-Regional",
                             "country": "India" if is_india else "Global",
                             "source": "google_news_rss",
@@ -166,7 +167,7 @@ class GamingNewsService:
             "Updates": "video game update patch Steam PlayStation Xbox",
         }
         query = urllib.parse.quote(q_map.get(topic_category, "PlayStation Xbox Steam gaming"))
-        url = f"https://api.gdeltproject.org/api/v2/doc/doc?query={query}&mode=artlist&maxrecords=10&format=json"
+        url = f"https://api.gdeltproject.org/api/v2/doc/doc?query={query}&mode=artlist&maxrecords=50&timespan=7d&format=json"
         stories: List[Dict[str, str]] = []
         async with httpx.AsyncClient(timeout=10.0, headers=_HEADERS, follow_redirects=True) as client:
             try:
@@ -177,7 +178,7 @@ class GamingNewsService:
                         if title:
                             stories.append({
                                 "topic_name": topic_category,
-                                "news_angle": title,
+                                "news_angle": title, "url": art.get("url"),
                                 "region": "South Asia" if topic_category == "Indian Gaming" else "Global & Multi-Regional",
                                 "country": "India" if topic_category == "Indian Gaming" else "Global",
                                 "source": "gdelt",
@@ -199,14 +200,21 @@ class GamingNewsService:
         if topic_category in ("Game News", "Releases", "Updates"):
             pool.extend(await self.fetch_console_rss())
         pool.extend(await self.fetch_google_news_rss(topic_category))
-        if len(pool) < 5:
-            pool.extend(await self.fetch_gdelt_gaming(topic_category))
 
-        random.shuffle(pool)
-        for item in pool:
-            angle = (item.get("news_angle") or "").strip()
-            if not angle or angle.lower() in existing_lower:
-                continue
-            item["category"] = topic_category
-            return item
-        return None
+        filters = {
+            "Releases": r"release|launch|coming to|out now|arrives|debut",
+            "Updates": r"update|patch|hotfix|changelog|bug fix|buffs|nerfs",
+            "Indian Gaming": r"\bindia[n]?\b|\bbgmi\b",
+            "Esports": r"e-?sports|championship|tournament|playoffs|pro league|valorant masters",
+        }
+        def select(items):
+            random.shuffle(items)
+            for item in items:
+                angle = (item.get("news_angle") or "").strip()
+                if not angle or angle.lower() in existing_lower or not item.get("url"):
+                    continue
+                if re.search(filters.get(topic_category, ""), angle, re.I):
+                    return dict(item, category=topic_category)
+            return None
+
+        return select(pool) or select(await self.fetch_gdelt_gaming(topic_category))

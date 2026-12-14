@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 from fastapi.testclient import TestClient
 from app.main import app
 from app.api.routes import admin_ops
@@ -32,7 +32,8 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/v1/admin-ops/ga4").status_code, 401)
 
     @patch.object(ga4, "get_settings")
-    @patch.object(ga4.service_account.Credentials, "from_service_account_file")
+    @patch.object(ga4, "open", mock_open(read_data='{"type":"service_account"}'), create=True)
+    @patch.object(ga4.google.auth, "load_credentials_from_dict", return_value=(object(), None))
     @patch.object(ga4, "AuthorizedSession")
     def test_report(self, session, credentials, settings):
         settings.return_value.GA4_PROPERTY_ID = "123"

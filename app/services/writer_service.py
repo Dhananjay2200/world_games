@@ -139,7 +139,12 @@ Write the breaking sports news article strictly grounded in the latest news wire
 
         # Default: 12-section Playbook
         logger.info(f"Generating full game playbook for: {topic_name} ({category})")
-        user_prompt = f"""Write the complete 12-section definitive guide for the following sport/game:
+        focus = {
+            "Guides & Tips": "Focus on practical tactics, beginner steps, and common mistakes.",
+            "Game Profiles": "Focus on the game history, developers, distinctive gameplay and reception.",
+        }.get(category, "")
+        user_prompt = f"""{focus}
+Write the complete 12-section definitive guide for the following sport/game:
 - Name: {topic_name}
 - Category: {category}
 - Origin Region: {region}
