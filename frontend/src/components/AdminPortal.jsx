@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Clock, Lock } from 'lucide-react';
 import { CATEGORY_CONFIG } from '../utils/sportsIcons';
 import PlaybookModal from './PlaybookModal';
@@ -14,7 +14,7 @@ const AnalyticsPage = lazy(() => import('../admin/pages/AnalyticsPage'));
 const SourceRequestsPage = lazy(() => import('../admin/pages/SourceRequestsPage'));
 const SettingsPage = lazy(() => import('../admin/pages/SettingsPage'));
 const UsersPage = lazy(() => import('../admin/pages/UsersPage'));
-import { adminMockService } from '../admin/api/adminMockService';
+import { dashboardMetrics } from '../admin/api/dashboardMetrics';
 import { apiUrl } from '../config';
 import {
   getAuthLockoutStatus,
@@ -64,7 +64,45 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   const [toggling, setToggling] = useState(false);
   const [previewArticle, setPreviewArticle] = useState(null);
 
-  const categories = useMemo(() => Object.keys(CATEGORY_CONFIG || {}), []);
+  const [inventory, setInventory] = useState({});
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const generation = useRef(0);
+  const categories = useMemo(() => inventory.categories?.map(c => c.name) || Object.keys(CATEGORY_CONFIG || {}), [inventory]);
+  const handleLogout = useCallback(() => {
+    generation.current++;
+    localStorage.removeItem('worldgames_admin_token');
+    localStorage.removeItem('worldgames_admin_login_at');
+    setToken('');
+    setLoading(false);
+    setArticles([]);
+    setTotalArticlesCount(0);
+    setInventory({});
+    setComments([]);
+    setPreviewArticle(null);
+    setAutomationStatus(null);
+    setPassword('');
+    setActiveTab('dashboard');
+    setActionError('');
+    setLoadError('');
+  }, []);
+
+  const request = useCallback(async (path, body, method = body === undefined ? 'GET' : 'POST') => {
+    const response = await fetch(apiUrl('/api/v1/' + path), {
+      method, cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.status === 401) {
+      if (localStorage.getItem('worldgames_admin_token') === token) handleLogout();
+      throw new Error('Session expired. Sign in again.');
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) {
+      throw new Error(typeof data?.detail === 'string' ? data.detail : 'Request failed (HTTP ' + response.status + ')');
+    }
+    return data;
+  }, [token, handleLogout]);
 
   useEffect(() => {
     if (token) return undefined;
@@ -83,63 +121,45 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
 
   const loadAll = useCallback(async ({ silent = false } = {}) => {
     if (!token) return;
+    const cycle = ++generation.current;
     if (!silent) setLoading(true);
-    try {
-      const headers = { Authorization: `Bearer ${token}` };
+    const [list, automation, moderation] = await Promise.allSettled([
+      request('admin-ops/inventory'), request('automation/status'), getAdminComments(token),
+    ]);
+    if (generation.current !== cycle) return;
+    const errors = [];
+    if (Array.isArray(list.value?.articles)) {
+      setInventory(list.value);
+      setArticles(list.value.articles);
+      setTotalArticlesCount(list.value.articles.length);
+    } else errors.push('article inventory');
+    if (typeof automation.value?.is_running === 'boolean') setAutomationStatus(automation.value);
+    else { setAutomationStatus(null); errors.push('automation status'); }
+    if (moderation.status === 'fulfilled') setComments(moderation.value?.comments || moderation.value || []);
+    else errors.push('comments');
+    setLoadError(errors.length ? 'Could not refresh ' + errors.join(', ') + '. Displayed data may be stale.' : '');
+    setLoading(false);
+  }, [token, request]);
 
-      const [firstRes, revRes, autoRes, cmts] = await Promise.all([
-        fetch(apiUrl('/api/v1/articles?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(apiUrl('/api/v1/publish/review-queue?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch(apiUrl('/api/v1/automation/status'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        getAdminComments(token).catch(() => []),
-      ]);
+  const preview = async article => {
+    try { setActionError(''); setPreviewArticle(await request('admin-ops/inventory/' + article.id)); }
+    catch (err) { setActionError(err.message); }
+  };
 
-      const firstRows = Array.isArray(firstRes?.articles) ? firstRes.articles : Array.isArray(firstRes) ? firstRes : [];
-      const total = Number(firstRes?.total ?? firstRows.length);
-      const revRows = (Array.isArray(revRes?.articles) ? revRes.articles : []).map((item) => ({
-        ...item,
-        status: item.status || 'IN_REVIEW',
-      }));
-      if (total > 0) setTotalArticlesCount(total);
+  const generate = async ({ brief, category, mode = 'publish' } = {}) => {
+    const data = await request('workflow/run', { name: brief, category, mode, article_type: 'PLAYBOOK' });
+    const run = data.workflow_result;
+    if (!run?.published_article_id) throw new Error(run?.status || 'Workflow did not save an article.');
+    await loadAll({ silent: true });
+    return run.article_title + ' (' + run.status + ')';
+  };
 
-      const mergeItems = (existing, incoming) => {
-        const byId = new Map(existing.map((a) => [a.id, a]));
-        for (const item of incoming) {
-          if (item && item.id != null) byId.set(item.id, item);
-        }
-        return Array.from(byId.values());
-      };
-
-      setArticles((prev) => (silent ? mergeItems(prev, [...firstRows, ...revRows]) : mergeItems([], [...firstRows, ...revRows])));
-      if (autoRes) setAutomationStatus(autoRes);
-      setComments(Array.isArray(cmts) ? cmts : cmts?.comments || []);
-
-      if (!silent && total > firstRows.length) {
-        (async () => {
-          const offsets = [];
-          for (let off = firstRows.length; off < Math.min(total, 5000); off += 100) {
-            offsets.push(off);
-          }
-          for (let i = 0; i < offsets.length; i += 4) {
-            const chunk = offsets.slice(i, i + 4);
-            const pages = await Promise.all(
-              chunk.map((off) =>
-                fetch(apiUrl(`/api/v1/articles?limit=100&offset=${off}`), { headers })
-                  .then((r) => (r.ok ? r.json() : null))
-                  .catch(() => null)
-              )
-            );
-            const batch = pages.flatMap((p) => (Array.isArray(p?.articles) ? p.articles : []));
-            if (batch.length) {
-              setArticles((prev) => mergeItems(prev, batch));
-            }
-          }
-        })();
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [token]);
+  const publish = async ids => {
+    const data = await request('publish/batch', { article_ids: ids });
+    await loadAll({ silent: true });
+    onRefreshStats?.();
+    if (data.published_count !== ids.length) throw new Error('Published ' + data.published_count + ' of ' + ids.length + '. Review the refreshed list.');
+  };
 
   useEffect(() => {
     loadAll();
@@ -151,9 +171,19 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
       if (document.visibilityState === 'visible') {
         loadAll({ silent: true });
       }
-    }, 25000);
+    }, 60000);
     return () => clearInterval(id);
   }, [token, loadAll]);
+
+  useEffect(() => {
+    if (token && ['dashboard', 'pipeline'].includes(activeTab)) {
+      const timer = setInterval(async () => {
+        try { setAutomationStatus(await request('automation/status')); }
+        catch { setAutomationStatus(null); }
+      }, 15000);
+      return () => clearInterval(timer);
+    }
+  }, [activeTab, token, request]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -170,12 +200,6 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
       if (err?.retryAfter > 0) setLockSeconds(err.retryAfter);
       setAuthError(err?.message || 'Invalid credentials');
     }
-  };
-
-  const handleLogout = () => {
-    localStorage.removeItem('worldgames_admin_token');
-    localStorage.removeItem('worldgames_admin_login_at');
-    setToken('');
   };
 
   const toggleTheme = () => {
@@ -199,7 +223,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     }).length;
   }, [articles]);
 
-  const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
+  const extra = useMemo(() => dashboardMetrics(articles, inventory), [articles, inventory]);
 
   if (!token) {
     return (
@@ -274,71 +298,41 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
         onExitToPublic={onBackToSite}
         onLogout={handleLogout}
         publishedToday={publishedToday}
-        dailyTarget={200}
+        dailyTarget={automationStatus?.daily_target || 200}
         alerts={extra.alerts}
-        activities={[]}
+        activities={extra.activities}
         articles={articles}
         categories={categories}
-        onSelectArticle={(a) => setPreviewArticle(a)}
+        onSelectArticle={preview}
       >
+        {(loadError || actionError) && <div role="alert" className="p-3 text-sm text-rose-500">
+          {actionError || loadError} <button onClick={() => { setActionError(''); loadAll(); }}>Retry refresh</button>
+        </div>}
         {loading && articles.length === 0 ? (
           <BrandLoader label="Loading World Game Admin…" className="py-24" />
         ) : (
           <Suspense fallback={<BrandLoader label="Loading section…" className="py-16" />}>
             {activeTab === 'dashboard' ? (
-              <DashboardPage articles={articles} totalArticlesCount={totalArticlesCount} automationStatus={automationStatus} />
+              <DashboardPage extra={extra} articles={articles} totalArticlesCount={totalArticlesCount} automationStatus={automationStatus} />
             ) : activeTab === 'articles' ? (
               <ArticlesPage
                 articles={articles}
-                categories={categories}
+                categories={[...new Set([...categories, ...articles.map(a => a.category)])]}
                 comments={comments}
-                onPreviewArticle={(a) => setPreviewArticle(a)}
-                onPublishArticle={async (id) => {
-                  const res = await fetch(apiUrl('/api/v1/publish/batch'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ article_ids: [id] }),
-                  });
-                  if (res.status === 401) {
-                    handleLogout();
-                    throw new Error('Session expired. Please sign in again.');
-                  }
-                  if (!res.ok) {
-                    const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || `Failed to publish article (HTTP ${res.status})`);
-                  }
-                  const nowIso = new Date().toISOString();
-                  setArticles((prev) => prev.map((a) => (a.id === id ? { ...a, status: 'PUBLISHED', published_at: a.published_at || nowIso } : a)));
+                onPreviewArticle={preview}
+                onPublishArticle={id => publish([id])}
+                onBatchPublish={publish}
+                onAction={async (action, ids) => {
+                  try {
+                    if (action === 'image') {
+                      for (const id of ids) await request('admin-ops/inventory/' + id + '/image', {});
+                    } else await request('admin-ops/inventory', { action, ids });
+                  } finally { await loadAll({ silent: true }); }
+                }}
+                onDeleteArticle={async id => {
+                  await request('publish/' + id, undefined, 'DELETE');
                   await loadAll({ silent: true });
                   onRefreshStats?.();
-                }}
-                onBatchPublish={async (ids) => {
-                  if (!Array.isArray(ids) || ids.length === 0) return;
-                  const res = await fetch(apiUrl('/api/v1/publish/batch'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ article_ids: ids }),
-                  });
-                  if (res.status === 401) {
-                    handleLogout();
-                    throw new Error('Session expired. Please sign in again.');
-                  }
-                  if (!res.ok) {
-                    const err = await res.json().catch(() => ({}));
-                    throw new Error(err.detail || `Failed to publish articles (HTTP ${res.status})`);
-                  }
-                  const idSet = new Set(ids);
-                  const nowIso = new Date().toISOString();
-                  setArticles((prev) => prev.map((a) => (idSet.has(a.id) ? { ...a, status: 'PUBLISHED', published_at: a.published_at || nowIso } : a)));
-                  await loadAll({ silent: true });
-                  onRefreshStats?.();
-                }}
-                onDeleteArticle={async (id) => {
-                  await fetch(apiUrl(`/api/v1/articles/${id}`), {
-                    method: 'DELETE',
-                    headers: { Authorization: `Bearer ${token}` },
-                  });
-                  loadAll({ silent: true });
                 }}
                 onToggleCommentVisibility={async (id, curHidden) => {
                   await setCommentVisibility(token, id, curHidden);
@@ -352,18 +346,15 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
               />
             ) : activeTab === 'generate' ? (
               <GeneratePage
-                categories={categories}
-                onTriggerGenerate={async ({ brief, category }) => {
-                  await fetch(apiUrl('/api/v1/workflow/run'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ name: brief, category, article_type: 'PLAYBOOK' }),
-                  });
-                  loadAll({ silent: true });
-                }}
+                categories={[...(inventory.categories || [])].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map(c => c.name)}
+                onTriggerGenerate={generate}
               />
             ) : activeTab === 'categories' ? (
-              <CategoriesPage initialCategories={categories} />
+              <CategoriesPage initialCategories={inventory.categories || []} onSave={async items => {
+                const saved = await request('admin-ops/categories', items, 'PUT');
+                setInventory(prev => ({ ...prev, categories: saved }));
+                return saved;
+              }} />
             ) : activeTab === 'media' ? (
               <MediaPage />
             ) : activeTab === 'pipeline' ? (
@@ -374,32 +365,16 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                   setToggling(true);
                   try {
                     const isRunning = Boolean(automationStatus?.is_running);
-                    const ep = isRunning ? '/api/v1/automation/stop' : '/api/v1/automation/start';
-                    const res = await fetch(apiUrl(ep), {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                      ...(isRunning ? {} : { body: JSON.stringify({ interval_seconds: 300 }) }),
-                    }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-                    if (res && typeof res.is_running === 'boolean') {
-                      setAutomationStatus(res);
-                    } else if (res?.automation && typeof res.automation.is_running === 'boolean') {
-                      setAutomationStatus(res.automation);
-                    } else {
-                      setAutomationStatus((prev) => ({ ...(prev || {}), is_running: !isRunning }));
-                    }
-                    loadAll({ silent: true });
+                    const result = await request(isRunning ? 'automation/stop' : 'automation/start', {});
+                    setAutomationStatus(result);
+                    if (result.is_running === isRunning) throw new Error('Scheduler state did not change. Refresh to verify.');
+                    return result.is_running ? 'Engine running.' : 'Engine paused.';
                   } finally {
                     setToggling(false);
                   }
                 }}
-                onTriggerSingle={async () => {
-                  await fetch(apiUrl('/api/v1/workflow/run'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ article_type: 'PLAYBOOK' }),
-                  }).catch(() => {});
-                  setTimeout(() => loadAll({ silent: true }), 2500);
-                }}
+                articles={articles}
+                onTriggerSingle={() => generate()}
               />
             ) : activeTab === 'analytics' ? (
               <AnalyticsPage />

@@ -11,7 +11,6 @@ import {
   YAxis,
 } from 'recharts';
 import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, FileText, Key, Layers } from 'lucide-react';
-import { adminMockService } from '../api/adminMockService';
 import { apiUrl } from '../../config';
 
 
@@ -46,6 +45,7 @@ const NextPublishCountdown = React.memo(function NextPublishCountdown({ automati
     return () => clearInterval(id);
   }, [automationStatus?.is_running, automationStatus?.next_run_at, automationStatus?.seconds_until_next_run, quotaReached]);
 
+  if (!automationStatus) return <>Unavailable</>;
   if (quotaReached) return <span className="text-base sm:text-lg leading-tight font-bold">Daily quota reached</span>;
   if (!automationStatus?.is_running) return <>Paused</>;
   if (countdown == null) return <>5m 00s</>;
@@ -54,8 +54,8 @@ const NextPublishCountdown = React.memo(function NextPublishCountdown({ automati
   return <>{`${m}m ${String(s).padStart(2, '0')}s`}</>;
 });
 
-export default React.memo(function DashboardPage({ articles = [], totalArticlesCount = 0, automationStatus = null }) {
-  const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
+export default React.memo(function DashboardPage({ extra, articles = [], totalArticlesCount = 0, automationStatus = null }) {
+  const dailyTarget = automationStatus?.daily_target ?? 200;
   const [envProviders, setEnvProviders] = useState([]);
 
   const [refresh, setRefresh] = useState(0);
@@ -106,15 +106,13 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
   }, [articles, automationStatus?.articles_generated_today]);
 
   const readyBuffer = articles.filter((a) => a.status === 'READY').length;
-  const totalPublished = articles.filter((a) => a.status === 'PUBLISHED').length;
-  const passRate = articles.length ? Math.round(((totalPublished + readyBuffer) / articles.length) * 100) : 88;
   const totalWritten = Math.max(articles.length, Number(totalArticlesCount || 0));
 
   const kpis = [
     { label: 'Total articles written', value: totalWritten.toLocaleString(), icon: FileText, tone: 'text-[#A3E635]' },
-    { label: 'Published today', value: `${publishedToday} / 200`, icon: CheckCircle2, tone: 'text-[#A3E635]' },
+    { label: 'Published today', value: `${publishedToday} / ${dailyTarget}`, icon: CheckCircle2, tone: 'text-[#A3E635]' },
     { label: 'Ready buffer', value: readyBuffer, icon: Layers, tone: 'text-[#7C3AED]' },
-    { label: 'Pass rate (24h)', value: `${passRate}%`, icon: Activity, tone: 'text-[#A3E635]' },
+    { label: 'Pass rate (24h)', value: extra.passRate, icon: Activity, tone: 'text-[#A3E635]' },
     { label: 'Next publish', value: <NextPublishCountdown automationStatus={automationStatus} publishedToday={publishedToday} />, icon: Clock, tone: 'text-[#7C3AED]' },
     { label: 'API checks passed', value: envProviders.length ? `${healthyCount} / ${envProviders.length}` : '—', icon: Key, tone: 'text-[#A3E635]' },
   ];
@@ -151,7 +149,7 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
           <h2 className="font-display text-sm font-bold mb-1">24h Publish Timeline</h2>
-          <p className="text-xs text-[var(--wg-muted)] mb-4">Hourly articles vs target (9/hr)</p>
+          <p className="text-xs text-[var(--wg-muted)] mb-4">Published articles per hour (IST)</p>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%" debounce={150}>
               <BarChart data={extra.hourlyPublish}>
@@ -159,7 +157,7 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
                 <XAxis dataKey="hour" tick={{ fontSize: 10, fill: '#8A91A8' }} interval={3} />
                 <YAxis tick={{ fontSize: 11, fill: '#8A91A8' }} />
                 <Tooltip />
-                <ReferenceLine y={9} stroke="#A3E635" strokeDasharray="4 4" label={{ value: 'Target', fill: '#A3E635', fontSize: 10 }} />
+                <ReferenceLine y={dailyTarget / 24} stroke="#A3E635" strokeDasharray="4 4" label={{ value: 'Target', fill: '#A3E635', fontSize: 10 }} />
                 <Bar isAnimationActive={false} dataKey="published" fill="#7C3AED" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -182,25 +180,13 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
 
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold">Server Health</h2>
+            <h2 className="font-display text-sm font-bold">Server disk usage</h2>
             <Cpu className="w-4 h-4 text-[#7C3AED]" />
           </div>
-          <div className="space-y-3 text-xs">
-            <div>
-              <div className="flex justify-between mb-1"><span>CPU</span><span className="font-bold">{extra.serverHealth.cpuPct}%</span></div>
-              <div className="h-2 rounded-full bg-[var(--wg-input-bg)]"><div className="h-2 rounded-full bg-[#7C3AED]" style={{ width: `${extra.serverHealth.cpuPct}%` }} /></div>
-            </div>
-            <div>
-              <div className="flex justify-between mb-1"><span>RAM</span><span className="font-bold">{extra.serverHealth.ramUsedGb} / {extra.serverHealth.ramTotalGb} GiB</span></div>
-              <div className="h-2 rounded-full bg-[var(--wg-input-bg)]"><div className="h-2 rounded-full bg-[#7C3AED]" style={{ width: `${Math.round((extra.serverHealth.ramUsedGb / extra.serverHealth.ramTotalGb) * 100)}%` }} /></div>
-            </div>
-            <div>
-              <div className="flex justify-between mb-1"><span>NVMe Disk</span><span className="font-bold">{extra.serverHealth.diskPct}%</span></div>
-              <div className="h-2 rounded-full bg-[var(--wg-input-bg)]"><div className="h-2 rounded-full bg-[#A3E635]" style={{ width: `${extra.serverHealth.diskPct}%` }} /></div>
-            </div>
-          </div>
+          <p className="text-xl font-bold">{extra.diskPct == null ? 'Unavailable' : extra.diskPct + '%'}</p>
           <div className="pt-2 border-t border-[var(--wg-border)] space-y-1.5 text-xs">
             <p className="font-bold">Latest Alerts</p>
+            {!extra.alerts.length && <p>No active alerts</p>}
             {extra.alerts.slice(0, 2).map((al) => (
               <div key={al.id} className="flex items-start gap-2 text-[var(--wg-muted)]">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database.session import get_db, init_models
 from app.database.models import GameArticle
-from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news, engagement, admin_ops
+from app.api.routes import editorial, health, topics, articles, publishing, workflow, automation, auth, news, engagement, admin_ops
 from app.crawlers import classify_crawler
 from app.utils.logging import logger
 
@@ -30,7 +30,7 @@ async def lifespan(app: FastAPI):
     init_models()
     SchedulerService.reconcile_stale_state()
     if settings.APP_ENV != "testing":
-        await SchedulerService.start_automation(interval_seconds=300)
+        await SchedulerService.start_automation()
     yield
     if SchedulerService.is_running():
         await SchedulerService.stop_automation()
@@ -74,6 +74,7 @@ app.include_router(auth.router, prefix=API_V1_PREFIX)
 app.include_router(news.router, prefix=API_V1_PREFIX)
 app.include_router(engagement.router, prefix=API_V1_PREFIX)
 app.include_router(admin_ops.router, prefix=API_V1_PREFIX)
+app.include_router(editorial.router, prefix=API_V1_PREFIX)
 
 
 SEARCH_BOTS = ("Googlebot", "Bingbot", "DuckDuckBot", "Applebot", "YandexBot")

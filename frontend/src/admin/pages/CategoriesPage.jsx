@@ -1,14 +1,22 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Star, Trash2 } from 'lucide-react';
-import { adminMockService } from '../api/adminMockService';
 
-export default function CategoriesPage({ initialCategories = [] }) {
-  const [cats, setCats] = useState(() => adminMockService.getCategories(initialCategories));
+
+export default function CategoriesPage({ initialCategories = [], onSave }) {
+  const [cats, setCats] = useState(() => initialCategories);
   const [newName, setNewName] = useState('');
 
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { setCats(await onSave(cats)); setNote('Categories saved.'); }
+    catch (err) { setNote(err.message); }
+    finally { setBusy(false); }
+  };
   const persist = (next) => {
     setCats(next);
-    adminMockService.saveCategories(next);
+    setNote('Unsaved changes');
   };
 
   const move = (idx, dir) => {
@@ -23,9 +31,13 @@ export default function CategoriesPage({ initialCategories = [] }) {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold">Categories &amp; Tags</h1>
-        <p className="text-xs text-[var(--wg-muted)]">Add, rename, reorder, set default, SEO intro, and daily share %</p>
+        <p className="text-xs text-[var(--wg-muted)]">Menu order and visibility apply on the next site load. Names do not reclassify existing articles. Daily share and SEO intro are planning fields.</p>
       </div>
 
+      <div className="flex items-center gap-3 text-sm">
+        <button type="button" onClick={save} disabled={busy} className="rounded-lg px-4 py-2 bg-[#7C3AED] text-white">Save categories</button>
+        <span role="status">{note}</span>
+      </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();

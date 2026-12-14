@@ -46,6 +46,7 @@ class GameArticle(Base):
     status = Column(String(50), default="PUBLISHED", index=True)  # PUBLISHED, IN_REVIEW, DRAFT
     
     primary_image_url = Column(String(1000), nullable=True)
+    hero_pinned = Column(Boolean, default=False, nullable=False, server_default="false")
     image_hash = Column(String(32), nullable=True)
     image_caption = Column(String(500), nullable=True)
     image_attribution = Column(String(500), nullable=True)

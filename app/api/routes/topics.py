@@ -48,11 +48,12 @@ def list_topics(
 
 
 @router.get("/taxonomy")
-def get_taxonomy():
+def get_taxonomy(db: Session = Depends(get_db)):
     """Returns supported global regions and game categories."""
+    from app.api.routes.editorial import categories
     return {
         "regions": WORLD_REGIONS,
-        "categories": GAME_CATEGORIES,
+        "categories": [item["name"] for item in categories(db) if item["showInMenu"]],
     }
 
 

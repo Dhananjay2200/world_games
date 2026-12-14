@@ -80,6 +80,8 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
         const data = await res.json().catch(() => ({}));
         setToast(typeof data.detail === 'string' ? data.detail : 'Failed to save settings.');
       }
+    } catch {
+      setToast('Network error. Could not confirm settings were saved.');
     } finally {
       setSaving(false);
     }
@@ -92,7 +94,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
       body: JSON.stringify({ email: testEmail }),
     });
     const data = await res.json().catch(() => ({}));
-    setToast(data.message || 'SMTP check complete.');
+    setToast(data.message || data.detail || 'SMTP test failed.');
   };
 
   const handleAdImageUpload = async (slotKey, file) => {
@@ -131,14 +133,8 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
         [`${slotKey}TargetUrl`]: '',
       },
     };
-    setSettings(nextSettings);
+    if (!window.confirm('Delete ' + slotLabel + ' and save settings?')) return;
     try {
-      if (oldImg) {
-        await fetch(apiUrl(`/api/v1/admin-ops/settings/ad-image?url=${encodeURIComponent(oldImg)}`), {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        }).catch(() => {});
-      }
       const res = await fetch(apiUrl('/api/v1/admin-ops/settings'), {
         method: 'PUT',
         headers,
@@ -147,7 +143,13 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
       if (res.ok) {
         const data = await res.json();
         setSettings(data.settings);
-        setToast(`${slotLabel} deleted.`);
+        setToast(slotLabel + ' deleted.');
+        if (oldImg?.startsWith('/api/v1/admin-ops/public/ad-image/') && !Object.values(data.settings.ads).includes(oldImg)) {
+          const cleanup = await fetch(apiUrl('/api/v1/admin-ops/settings/ad-image?url=' + encodeURIComponent(oldImg)), {
+            method: 'DELETE', headers: { Authorization: 'Bearer ' + token },
+          }).catch(() => null);
+          if (!cleanup?.ok) setToast('Ad removed. Image cleanup failed.');
+        }
       } else {
         setToast('Failed to delete ad slot.');
       }
@@ -157,6 +159,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
   };
 
   const handleSendNewsletterDigest = async () => {
+    if (!window.confirm('Send the latest headlines to all active subscribers now?')) return;
     try {
       const res = await fetch(apiUrl('/api/v1/auth/newsletter/send-digest'), {
         method: 'POST',
@@ -292,7 +295,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
             <p className="text-xs text-[var(--wg-muted)]">Off blocks recognized crawlers and may reduce search visibility. Recognized AI crawlers remain blocked either way.</p>
             <div className="pt-2 border-t border-[var(--wg-border)] flex flex-col sm:flex-row gap-2">
               <input type="email" value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="Test recipient email" className="flex-1 h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
-              <button type="button" onClick={handleSmtpTest} className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">
+              <button type="button" onClick={() => handleSmtpTest().catch(() => setToast('SMTP request failed.'))} className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">
                 <Send className="w-3.5 h-3.5" /> SMTP Test
               </button>
             </div>

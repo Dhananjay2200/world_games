@@ -50,6 +50,7 @@ def init_models() -> None:
         if "postgresql" in settings.DATABASE_URL:
             # Ensure composite indexes and new columns exist on pre-existing tables
             with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE game_articles ADD COLUMN IF NOT EXISTS hero_pinned BOOLEAN NOT NULL DEFAULT FALSE;"))
                 conn.execute(text("ALTER TABLE game_articles ADD COLUMN IF NOT EXISTS image_hash VARCHAR(32);"))
                 conn.execute(text("ALTER TABLE game_articles ADD COLUMN IF NOT EXISTS likes_count INTEGER NOT NULL DEFAULT 0;"))
                 conn.execute(text("ALTER TABLE game_articles ADD COLUMN IF NOT EXISTS shares_count INTEGER NOT NULL DEFAULT 0;"))
@@ -64,6 +65,8 @@ def init_models() -> None:
         elif "sqlite" in settings.DATABASE_URL:
             with engine.begin() as conn:
                 acols = {row[1] for row in conn.execute(text("PRAGMA table_info(game_articles);")).fetchall()}
+                if "hero_pinned" not in acols:
+                    conn.execute(text("ALTER TABLE game_articles ADD COLUMN hero_pinned BOOLEAN NOT NULL DEFAULT FALSE;"))
                 if "image_hash" not in acols:
                     conn.execute(text("ALTER TABLE game_articles ADD COLUMN image_hash VARCHAR(32);"))
                 if "likes_count" not in acols:

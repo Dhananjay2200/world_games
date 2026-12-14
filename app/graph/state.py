@@ -11,6 +11,7 @@ class WorldGamesState(TypedDict, total=False):
     topic: Dict[str, Any]
     target_region: Optional[str]
     target_genre: Optional[str]
+    publish_mode: str
     article_type: Optional[str]  # "PLAYBOOK" or "NEWS"
     news_angle: Optional[str]    # Custom news headline/event angle
     is_duplicate: bool

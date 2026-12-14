@@ -17,13 +17,19 @@ import {
 import { getCategoryConfig } from '../utils/sportsIcons';
 
 export default function PlaybookModal({ article, onClose }) {
+  React.useEffect(() => {
+    if (!article) return;
+    const close = event => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [article, onClose]);
   if (!article) return null;
 
   const catConfig = getCategoryConfig(article.category);
   const IconComponent = catConfig.icon;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-label="Article preview" className="fixed inset-0 z-50 flex items-center justify-center p-3 md:p-6 bg-slate-950/80 backdrop-blur-md overflow-y-auto">
       <div className="relative w-full max-w-4xl max-h-[92vh] bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-y-auto flex flex-col">
         {/* Sticky Stadium Modal Bar */}
         <div className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 bg-slate-900/95 backdrop-blur-md border-b border-slate-800">

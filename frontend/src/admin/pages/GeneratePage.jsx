@@ -15,14 +15,14 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
     e.preventDefault();
     if (!brief.trim()) return;
     setRunning(true);
-    setProgress(25);
+    setProgress(0);
     setResult('');
     try {
-      const timer = setInterval(() => setProgress((p) => Math.min(90, p + 15)), 600);
-      await onTriggerGenerate?.({ brief: brief.trim(), category, mode });
-      clearInterval(timer);
+      const saved = await onTriggerGenerate({ brief: brief.trim(), category, mode });
       setProgress(100);
-      setResult(`Generated article for "${brief.trim()}" (${mode}).`);
+      setResult(saved);
+    } catch (err) {
+      setResult('Failed: ' + err.message);
     } finally {
       setRunning(false);
     }
@@ -32,7 +32,7 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
     <div className="space-y-6 max-w-4xl">
       <div>
         <h1 className="font-display text-2xl font-bold">Generate Article</h1>
-        <p className="text-xs text-[var(--wg-muted)]">One-line brief generation with live progress or bulk brief (up to 50 lines)</p>
+        <p className="text-xs text-[var(--wg-muted)]">Single or sequential bulk generation (up to 50 lines)</p>
       </div>
 
       <form onSubmit={handleRun} className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-6 space-y-4">
@@ -54,7 +54,7 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
             ))}
           </select>
           <select value={mode} onChange={(e) => setMode(e.target.value)} className="h-11 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-sm">
-            <option value="publish">Publish now</option>
+            <option value="publish">Publish if quality passes</option>
             <option value="buffer">Add to buffer (Ready)</option>
             <option value="draft">Save as draft</option>
           </select>
@@ -76,32 +76,43 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
 
         {result && (
           <p className="text-xs font-semibold text-[#A3E635] flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4" /> {result}
+            {!result.startsWith('Failed') && <CheckCircle2 className="w-4 h-4" />} {result}
           </p>
         )}
       </form>
 
       <form
-        onSubmit={(e) => {
+        onSubmit={async e => {
           e.preventDefault();
-          const lines = bulkText.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 50);
-          if (!lines.length) return;
-          setBulkMsg(`Queued ${lines.length} briefs (max 50).`);
-          setBulkText('');
+          const lines = bulkText.split('\n').map(l => l.trim()).filter(Boolean);
+          if (!lines.length || running) return;
+          if (lines.length > 50) return setBulkMsg('Enter at most 50 briefs.');
+          setRunning(true);
+          setResult('');
+          try {
+            for (let i = 0; i < lines.length; i++) {
+              setBulkMsg('Processing ' + (i + 1) + ' of ' + lines.length);
+              setProgress(Math.round(i * 100 / lines.length));
+              await onTriggerGenerate({ brief: lines[i], category, mode });
+              setBulkText(lines.slice(i + 1).join('\n'));
+            }
+            setBulkMsg('Saved ' + lines.length + ' articles.');
+          } catch (err) { setBulkMsg('Stopped: ' + err.message); }
+          finally { setRunning(false); }
         }}
         className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-6 space-y-4"
       >
-        <h2 className="font-display text-sm font-bold">Bulk Brief (max 50 lines)</h2>
+        <h2 className="font-display text-sm font-bold">Bulk briefs (uses the category and mode above, keep this page open)</h2>
         <textarea
           rows={5}
-          value={bulkText}
+          disabled={running} value={bulkText}
           onChange={(e) => setBulkText(e.target.value)}
           placeholder="Paste one game/brief per line (max 50 lines)…"
           className="w-full rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-3.5 text-sm outline-none"
         />
         <div className="flex items-center justify-between">
-          <button type="submit" className="h-10 rounded-[12px] bg-[#7C3AED] px-5 text-xs font-semibold text-white cursor-pointer">
-            Queue Bulk Briefs
+          <button type="submit" disabled={running} className="h-10 rounded-[12px] bg-[#7C3AED] px-5 text-xs font-semibold text-white cursor-pointer">
+            Run bulk briefs
           </button>
           {bulkMsg && <span className="text-xs font-semibold text-[#A3E635]">{bulkMsg}</span>}
         </div>

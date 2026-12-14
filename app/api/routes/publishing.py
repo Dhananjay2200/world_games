@@ -98,6 +98,7 @@ async def get_public_feed(
 
 @router.get("/review-queue")
 def get_review_queue(
+    _admin: dict = Depends(require_admin),
     limit: int = Query(50, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),

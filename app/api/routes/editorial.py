@@ -1,0 +1,146 @@
+﻿"""Authenticated editorial inventory and actions, independent of cached public feeds."""
+from datetime import datetime, timedelta, timezone
+import json
+import shutil
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, text
+from sqlalchemy.orm import defer
+
+from app.api.routes.auth import require_admin
+from app.database.models import GameArticle, QualityEvaluation, SystemSetting
+from app.database.session import SessionLocal
+from app.services.cache_service import cache_service
+from app.services.discovery_service import GAME_CATEGORIES
+from app.services.image_identity import ImageIndex, reserve_image
+from app.services.image_service import ImageService
+from app.services.publisher_service import serialize_article
+
+router = APIRouter(prefix="/admin-ops", tags=["Editorial"], dependencies=[Depends(require_admin)])
+
+
+def categories(db):
+    saved = db.query(SystemSetting).filter_by(key="editorial_categories").first()
+    if saved:
+        return json.loads(saved.value)
+    return [{"id": f"category-{i}", "name": name, "showInMenu": True, "isDefault": i == 0,
+             "order": i, "seoIntro": "", "dailySharePct": 0} for i, name in enumerate(GAME_CATEGORIES)]
+
+
+class Category(BaseModel):
+    id: str
+    name: str = Field(min_length=1, max_length=100)
+    showInMenu: bool
+    isDefault: bool
+    seoIntro: str = ""
+    dailySharePct: int = Field(default=0, ge=0, le=100)
+
+
+@router.put("/categories")
+def save_categories(items: list[Category]):
+    names = {item.name.strip().casefold() for item in items}
+    if not names or "" in names or len(names) != len(items) or len({i.id for i in items}) != len(items):
+        raise HTTPException(400, "Use unique nonempty category names.")
+    data = [dict(item.model_dump(), order=i, name=item.name.strip()) for i, item in enumerate(items)]
+    with SessionLocal() as db:
+        saved = db.query(SystemSetting).filter_by(key="editorial_categories").first()
+        if not saved:
+            saved = SystemSetting(key="editorial_categories")
+            db.add(saved)
+        saved.value = json.dumps(data)
+        db.commit()
+    return data
+
+
+@router.get("/inventory")
+def inventory(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    with SessionLocal() as db:
+        rows = db.query(GameArticle).options(defer(GameArticle.content)).order_by(GameArticle.id.desc())
+        articles = []
+        for row in rows:
+            item = serialize_article(row, include_content=False)
+            for field in ("published_at", "updated_at", "created_at"):
+                if item[field]:
+                    item[field] = getattr(row, field).replace(tzinfo=timezone.utc).isoformat()
+            item["hero_pinned"] = bool(row.hero_pinned)
+            item["article_code"] = f"WG-{row.id}"
+            articles.append(item)
+        gates = db.query(QualityEvaluation.passed, func.count(QualityEvaluation.id)).filter(
+            QualityEvaluation.created_at >= datetime.utcnow() - timedelta(days=1)
+        ).group_by(QualityEvaluation.passed).all()
+        disk = shutil.disk_usage(".")
+        return {"articles": articles, "categories": categories(db),
+                "passed": dict(gates).get(True, 0), "failed": dict(gates).get(False, 0),
+                "diskPct": round(100 * disk.used / disk.total)}
+
+
+@router.get("/inventory/{article_id}")
+def preview(article_id: int, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    with SessionLocal() as db:
+        article = db.get(GameArticle, article_id)
+        if not article:
+            raise HTTPException(404, "Article no longer exists.")
+        return serialize_article(article)
+
+
+class Action(BaseModel):
+    action: Literal["archive", "reject", "pin", "unpin"]
+    ids: list[int] = Field(min_length=1)
+
+
+@router.post("/inventory")
+def change_articles(payload: Action):
+    ids = set(payload.ids)
+    with SessionLocal() as db:
+        if payload.action in ("pin", "unpin") and db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(742190316)"))
+        articles = db.query(GameArticle).filter(GameArticle.id.in_(ids)).with_for_update().all()
+        if len(articles) != len(ids):
+            raise HTTPException(409, "Article list changed. Refresh before retrying.")
+        if payload.action in ("pin", "unpin"):
+            if len(ids) != 1 or articles[0].status != "PUBLISHED":
+                raise HTTPException(400, "Select one published article.")
+            if payload.action == "pin":
+                db.query(GameArticle).filter_by(hero_pinned=True).update({"hero_pinned": False})
+            articles[0].hero_pinned = payload.action == "pin"
+        else:
+            for article in articles:
+                if payload.action == "reject" and article.status != "IN_REVIEW":
+                    raise HTTPException(409, "Only held articles can be rejected.")
+                article.status = "REJECTED" if payload.action == "reject" else "ARCHIVED"
+                article.hero_pinned = False
+        db.commit()
+    cache_service.invalidate()
+    return {"updated": len(ids)}
+
+
+@router.post("/inventory/{article_id}/image")
+async def replace_image(article_id: int):
+    with SessionLocal() as db:
+        article = db.get(GameArticle, article_id)
+        if not article:
+            raise HTTPException(404, "Article no longer exists.")
+        topic = article.topic.name if article.topic else article.title
+        headline = article.title if article.article_type == "NEWS" else None
+        category, original = article.category, article.primary_image_url
+        used = ImageIndex.load(db)
+    candidate = await ImageService().get_permitted_image(topic, category, used, headline)
+    with SessionLocal() as db:
+        article = db.query(GameArticle).filter_by(id=article_id).with_for_update().first()
+        if not article or article.primary_image_url != original:
+            raise HTTPException(409, "Article changed. Please refresh.")
+        image = reserve_image(db, candidate)
+        if not image:
+            raise HTTPException(409, "No unique replacement found. Original image retained.")
+        article.primary_image_url = image["image_url"]
+        article.image_hash = image["image_hash"]
+        article.image_caption = image["caption"]
+        article.image_license = image["license"]
+        article.image_attribution = image["attribution"]
+        db.commit()
+    cache_service.invalidate()
+    return {"updated": 1}

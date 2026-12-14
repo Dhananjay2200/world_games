@@ -1,0 +1,114 @@
+"""Admin regressions. All writes use the per-test in-memory database."""
+from unittest import TestCase
+from unittest.mock import patch
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.routes import admin_ops, editorial, articles
+from app.api.routes.auth import create_access_token
+from app.database.session import Base, get_db
+from app.main import app
+from app.services.publisher_service import PublisherService
+from app.services.cache_service import cache_service
+
+
+class EditorialTests(TestCase):
+    def setUp(self):
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+        Base.metadata.create_all(engine)
+        self.addCleanup(engine.dispose)
+        self.session = sessionmaker(engine)
+        for module in (admin_ops, editorial, articles):
+            self.enterContext(patch.object(module, "SessionLocal", self.session))
+        self.enterContext(patch.multiple(admin_ops, engine=engine, _TABLES_READY=False))
+
+        def database():
+            with self.session() as db:
+                yield db
+
+        self.enterContext(patch.dict(app.dependency_overrides, {get_db: database}))
+        self.client = TestClient(app)
+        self.client.headers["Authorization"] = "Bearer " + create_access_token({"role": "admin", "sub": "test"})
+        self.root = "/api/v1/admin-ops/"
+        self.url = self.root + "inventory"
+        self.addCleanup(cache_service.invalidate)
+        with self.session() as db:
+            for n, mode in enumerate(["draft", "buffer", "publish", "buffer"]):
+                PublisherService(db).save_and_publish_article(
+                    {"name": f"Sport {n}", "category": "Test", "origin_region": "Global"},
+                    {"title": f"Story {n}", "content": "Article body"}, {"slug": f"story-{n}"}, {},
+                    {"passed": n < 2}, publish_mode=mode)
+
+    def test_inventory_and_preview(self):
+        result = self.client.get(self.url).json()
+        self.assertEqual([a["status"] for a in result["articles"]], ["IN_REVIEW", "IN_REVIEW", "READY", "DRAFT"])
+        self.assertEqual((result["passed"], result["failed"]), (2, 2))
+        self.assertNotIn("content", result["articles"][0])
+        self.assertEqual(self.client.get(self.url + "/1").json()["content"], "Article body")
+        self.assertEqual(self.client.get("/api/v1/articles/slug/story-0").status_code, 404)
+        self.assertEqual(self.client.get("/api/v1/articles/id/1").status_code, 404)
+        with patch.object(editorial.ImageService, "get_permitted_image", return_value={}):
+            self.assertEqual(self.client.post(self.url + "/1/image").status_code, 409)
+
+    def test_access(self):
+        for path in [self.url, self.url + "/1", "/api/v1/publish/review-queue"]:
+            self.assertEqual(TestClient(app).get(path).status_code, 401)
+        self.client.headers["Authorization"] = "Bearer " + create_access_token({"role": "READER", "sub": "test"})
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+
+    def test_editorial_actions(self):
+        def act(action, ids):
+            return self.client.post(self.url, json={"action": action, "ids": ids}).status_code
+        self.assertEqual(act("reject", [3, 1]), 409)
+        self.assertEqual(act("reject", [3]), 200)
+        self.assertEqual(act("pin", [1]), 400)
+        self.assertEqual(self.client.post("/api/v1/publish/batch", json={"article_ids": [1, 2]}).json()["published_count"], 2)
+        self.assertEqual(act("pin", [1]), 200)
+        with self.session() as db:
+            rows, total = PublisherService(db).get_public_feed()
+            self.assertEqual((total, rows[0].id), (2, 1))
+        self.assertEqual(act("archive", [1]), 200)
+        self.assertEqual(self.client.get("/api/v1/articles/id/1").status_code, 404)
+        self.assertEqual(self.client.delete("/api/v1/publish/1").status_code, 200)
+        self.assertEqual(len(self.client.get(self.url).json()["articles"]), 3)
+
+    def test_menu(self):
+        items = self.client.get(self.url).json()["categories"]
+        items[0]["showInMenu"] = False
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 200)
+        self.assertNotIn(items[0]["name"], self.client.get("/api/v1/topics/taxonomy").json()["categories"])
+        self.assertEqual(self.client.put(self.root+"categories", json=items*2).status_code, 400)
+
+    def test_save_reload_and_invalid_cadence(self):
+        url = self.root + "settings"
+        settings = self.client.get(url).json()["settings"]
+        settings["publishing"]["cadenceMinutes"] = "12"
+        self.assertEqual(self.client.put(url, json={"settings":settings}).status_code, 200)
+        saved = self.client.get(url).json()
+        self.assertTrue(saved["updated_at"])
+        self.assertEqual(saved["settings"]["publishing"]["cadenceMinutes"], 12)
+        settings["publishing"]["cadenceMinutes"] = "0"
+        self.assertEqual(self.client.put(url, json=settings).status_code, 400)
+        with self.session() as db:
+            self.assertEqual(db.query(admin_ops.AutomationState).one().interval_seconds, 720)
+
+    def test_generation_mode(self):
+        with patch("app.api.routes.workflow.run_single_game_workflow", return_value={"status": "DRAFT"}) as run:
+            response = self.client.post("/api/v1/workflow/run", json={"name": "Example", "mode": "draft"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(run.await_args.kwargs["publish_mode"], "draft")
+            self.assertEqual(self.client.post("/api/v1/workflow/run", json={"mode": "oops"}).status_code, 422)
+
+    def test_team(self):
+        url = self.root + "users"
+        self.assertTrue(self.client.get(url).json()["users"])
+        res = self.client.post(url + "/invite", json={"email":"test@example.org"})
+        record = url + "/" + str(res.json()["user"]["id"])
+        self.assertEqual(self.client.patch(record+"/role", json={"role":"Viewer"}).status_code, 200)
+        setup = self.client.post(record + "/totp/setup").json()
+        self.assertNotIn("current_code_hint", setup)
+        code = admin_ops._generate_totp_code(setup["secret"])
+        self.assertEqual(self.client.post(record+"/totp/verify", json={"code":code}).status_code, 200)
+        self.assertEqual(self.client.delete(record).status_code, 200)

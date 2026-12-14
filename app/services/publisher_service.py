@@ -65,6 +65,7 @@ class PublisherService:
         eval_data: Dict,
         article_type: str = "PLAYBOOK",
         citations: Optional[List[str]] = None,
+        publish_mode: str = "publish",
     ) -> GameArticle:
         """
         Saves article to database.
@@ -92,6 +93,10 @@ class PublisherService:
         score = float(eval_data.get("overall_score", 8.0))
         passed = eval_data.get("passed", score >= 8.0)
         status = "PUBLISHED" if passed else "IN_REVIEW"
+        if publish_mode == "draft":
+            status = "DRAFT"
+        elif publish_mode == "buffer" and passed:
+            status = "READY"
         pub_time = datetime.utcnow() if status == "PUBLISHED" else None
 
         # Ensure unique slug
@@ -232,7 +237,7 @@ class PublisherService:
             )
 
         total = query.count()
-        articles = query.order_by(desc(GameArticle.created_at)).offset(offset).limit(limit).all()
+        articles = query.order_by(desc(GameArticle.hero_pinned), desc(GameArticle.created_at), desc(GameArticle.id)).offset(offset).limit(limit).all()
         return articles, total
 
     @staticmethod
@@ -331,7 +336,7 @@ class PublisherService:
 
     def fetch_and_cache_article_by_slug(self, slug: str) -> Tuple[Optional[bytes], Optional[str]]:
         """Fetches an article by slug from DB, serializes, stores in RAM+JSON cache, and returns (bytes, etag)."""
-        article = self.db.query(GameArticle).filter(GameArticle.slug == slug).first()
+        article = self.db.query(GameArticle).filter(GameArticle.slug == slug, GameArticle.status == "PUBLISHED").first()
         if not article:
             return None, None
         payload = serialize_article(article)
@@ -342,7 +347,7 @@ class PublisherService:
 
     def fetch_and_cache_article_by_id(self, article_id: int) -> Tuple[Optional[bytes], Optional[str]]:
         """Fetches an article by ID from DB, serializes, stores in RAM+JSON cache, and returns (bytes, etag)."""
-        article = self.db.query(GameArticle).filter(GameArticle.id == article_id).first()
+        article = self.db.query(GameArticle).filter(GameArticle.id == article_id, GameArticle.status == "PUBLISHED").first()
         if not article:
             return None, None
         payload = serialize_article(article)
@@ -358,7 +363,7 @@ class PublisherService:
         if cached is not None:
             return cached, etag
 
-        article = self.db.query(GameArticle).filter(GameArticle.slug == slug).first()
+        article = self.db.query(GameArticle).filter(GameArticle.slug == slug, GameArticle.status == "PUBLISHED").first()
         if not article:
             return None, None
 
@@ -373,7 +378,7 @@ class PublisherService:
         if cached is not None:
             return cached, etag
 
-        article = self.db.query(GameArticle).filter(GameArticle.id == article_id).first()
+        article = self.db.query(GameArticle).filter(GameArticle.id == article_id, GameArticle.status == "PUBLISHED").first()
         if not article:
             return None, None
 

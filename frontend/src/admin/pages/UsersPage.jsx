@@ -12,10 +12,24 @@ export default function UsersPage({ token = '' }) {
   const [totpCode, setTotpCode] = useState('');
   const [toast, setToast] = useState('');
 
+  const checkedFetch = async (...args) => {
+    try {
+      const res = await fetch(...args);
+      if (!res.ok) {
+        const data = await res.clone().json().catch(() => ({}));
+        setToast(typeof data.detail === 'string' ? data.detail : 'User request failed (HTTP ' + res.status + ')');
+      }
+      return res;
+    } catch {
+      setToast('Could not reach the server.');
+      return new Response('{}', { status: 503 });
+    }
+  };
+
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
   const loadUsers = useCallback(async () => {
-    const res = await fetch(apiUrl('/api/v1/admin-ops/users'), { headers });
+    const res = await checkedFetch(apiUrl('/api/v1/admin-ops/users'), { headers });
     if (res.ok) {
       const data = await res.json();
       setUsers(data.users || []);
@@ -30,7 +44,7 @@ export default function UsersPage({ token = '' }) {
   const handleInvite = async (e) => {
     e.preventDefault();
     if (!email.trim()) return;
-    const res = await fetch(apiUrl('/api/v1/admin-ops/users/invite'), {
+    const res = await checkedFetch(apiUrl('/api/v1/admin-ops/users/invite'), {
       method: 'POST',
       headers,
       body: JSON.stringify({ email: email.trim(), name: name.trim(), role }),
@@ -39,15 +53,15 @@ export default function UsersPage({ token = '' }) {
     if (res.ok) {
       setEmail('');
       setName('');
-      setToast(`Invited ${data.user?.email} (${role}).`);
+      setToast(`Added ${data.user?.email} (${role}).`);
       await loadUsers();
     } else {
-      setToast(data.detail || 'Could not invite user.');
+      setToast(typeof data.detail === 'string' ? data.detail : 'Could not add member.');
     }
   };
 
   const handleRoleChange = async (userId, nextRole) => {
-    const res = await fetch(apiUrl(`/api/v1/admin-ops/users/${userId}/role`), {
+    const res = await checkedFetch(apiUrl(`/api/v1/admin-ops/users/${userId}/role`), {
       method: 'PATCH',
       headers,
       body: JSON.stringify({ role: nextRole }),
@@ -59,33 +73,34 @@ export default function UsersPage({ token = '' }) {
   };
 
   const openTotpSetup = async (user) => {
-    const res = await fetch(apiUrl(`/api/v1/admin-ops/users/${user.id}/totp/setup`), { method: 'POST', headers });
+    const res = await checkedFetch(apiUrl(`/api/v1/admin-ops/users/${user.id}/totp/setup`), { method: 'POST', headers });
     if (res.ok) {
       const data = await res.json();
       setTotpModal({ user, ...data });
-      setTotpCode(data.current_code_hint || '');
+      setTotpCode('');
     }
   };
 
   const verifyTotp = async () => {
     if (!totpModal) return;
-    const res = await fetch(apiUrl(`/api/v1/admin-ops/users/${totpModal.user.id}/totp/verify`), {
+    const res = await checkedFetch(apiUrl(`/api/v1/admin-ops/users/${totpModal.user.id}/totp/verify`), {
       method: 'POST',
       headers,
       body: JSON.stringify({ code: totpCode }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      setToast(`TOTP 2FA enabled for ${totpModal.user.email}.`);
+      setToast(`Authenticator enrolled for ${totpModal.user.email}.`);
       setTotpModal(null);
       await loadUsers();
     } else {
-      setToast(data.detail || 'Invalid TOTP code.');
+      setToast(typeof data.detail === 'string' ? data.detail : 'Invalid TOTP code.');
     }
   };
 
   const removeUser = async (userId) => {
-    const res = await fetch(apiUrl(`/api/v1/admin-ops/users/${userId}`), { method: 'DELETE', headers });
+    if (!window.confirm('Remove this team record?')) return;
+    const res = await checkedFetch(apiUrl(`/api/v1/admin-ops/users/${userId}`), { method: 'DELETE', headers });
     if (res.ok) {
       setToast('User removed.');
       await loadUsers();
@@ -96,22 +111,22 @@ export default function UsersPage({ token = '' }) {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold">Users & Access Control</h1>
-        <p className="text-xs text-[var(--wg-muted)]">Invite members, manage Owner/Editor/Viewer roles, enforce TOTP 2FA, and review login history.</p>
+        <p className="text-xs text-[var(--wg-muted)]">Team records and authenticator enrollment. These records do not grant sign-in access or enforce a login challenge.</p>
       </div>
 
       {toast && <div className="rounded-[10px] border border-[#7C3AED]/40 bg-[#7C3AED]/10 px-4 py-2.5 text-xs font-semibold">{toast}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form onSubmit={handleInvite} className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5 space-y-4 h-fit">
-          <h2 className="text-sm font-bold flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#7C3AED]" /> Invite Team Member</h2>
+          <h2 className="text-sm font-bold flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#7C3AED]" /> Add team record</h2>
           <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name (optional)" className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="editor@worldgame.in" className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
           <select value={role} onChange={(e) => setRole(e.target.value)} className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none">
-            <option value="Owner">Owner (TOTP Required)</option>
-            <option value="Editor">Editor (TOTP Required)</option>
+            <option value="Owner">Owner</option>
+            <option value="Editor">Editor</option>
             <option value="Viewer">Viewer</option>
           </select>
-          <button type="submit" className="w-full h-10 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">Send Invite</button>
+          <button type="submit" className="w-full h-10 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">Add member</button>
         </form>
 
         <div className="lg:col-span-2 space-y-6">
@@ -121,7 +136,7 @@ export default function UsersPage({ token = '' }) {
                 <tr className="border-b border-[var(--wg-border)] text-[var(--wg-muted)]">
                   <th className="py-3 px-4 font-bold uppercase tracking-wider">Member</th>
                   <th className="py-3 px-4 font-bold uppercase tracking-wider">Role</th>
-                  <th className="py-3 px-4 font-bold uppercase tracking-wider">2FA (TOTP)</th>
+                  <th className="py-3 px-4 font-bold uppercase tracking-wider">Authenticator</th>
                   <th className="py-3 px-4 font-bold uppercase tracking-wider text-right">Actions</th>
                 </tr>
               </thead>
@@ -159,7 +174,7 @@ export default function UsersPage({ token = '' }) {
 
           <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] overflow-x-auto">
             <div className="px-4 py-3 border-b border-[var(--wg-border)]">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[#A3E635]">Login & Access History</h2>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#A3E635]">Team activity</h2>
             </div>
             <table className="w-full text-left text-xs">
               <thead>
@@ -188,7 +203,7 @@ export default function UsersPage({ token = '' }) {
       {totpModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={() => setTotpModal(null)}>
           <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-bold">Enable 2FA (TOTP) for {totpModal.user.email}</h3>
+            <h3 className="text-base font-bold">Enroll authenticator for {totpModal.user.email}</h3>
             <p className="text-xs text-[var(--wg-muted)]">Add this secret in Google Authenticator / Authy, then enter the 6-digit code:</p>
             <div className="p-3 rounded-[8px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] font-mono text-xs break-all text-[#A3E635]">{totpModal.secret}</div>
             <input type="text" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} placeholder="6-digit TOTP code" className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />

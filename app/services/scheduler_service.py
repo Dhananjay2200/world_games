@@ -46,7 +46,7 @@ class SchedulerService:
             db.close()
 
     @staticmethod
-    async def start_automation(interval_seconds: int = 300) -> bool:
+    async def start_automation(interval_seconds: int | None = None) -> bool:
         """Starts background automation worker loop on exactly one leader worker."""
         global _scheduler_task, _stop_event
 
@@ -76,6 +76,8 @@ class SchedulerService:
         db = SessionLocal()
         try:
             state = db.query(AutomationState).first()
+            if interval_seconds is None:
+                interval_seconds = (state.interval_seconds if state else None) or 300
             if not state:
                 state = AutomationState(
                     is_running=True,
@@ -317,6 +319,7 @@ class SchedulerService:
                     try:
                         state = db_upd.query(AutomationState).first()
                         if state and state.is_running:
+                            interval_seconds = state.interval_seconds or interval_seconds
                             state.last_run_at = datetime.utcnow()
                             state.next_run_at = datetime.utcnow() + timedelta(seconds=interval_seconds)
                             db_upd.commit()

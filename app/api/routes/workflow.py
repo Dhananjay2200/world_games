@@ -2,7 +2,7 @@
 Workflow Execution API Route.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.api.routes.auth import require_admin
@@ -18,6 +18,7 @@ class RunWorkflowRequest(BaseModel):
     region: Optional[str] = None
     country: Optional[str] = None
     article_type: Optional[str] = "PLAYBOOK"  # "PLAYBOOK" or "NEWS"
+    mode: Literal["publish", "buffer", "draft"] = "publish"
     news_angle: Optional[str] = None
 
 
@@ -32,6 +33,7 @@ async def trigger_workflow(req: RunWorkflowRequest, _admin: str = Depends(requir
             country=req.country,
             article_type=req.article_type or "PLAYBOOK",
             news_angle=req.news_angle,
+            publish_mode=req.mode,
         )
         return {
             "status": "success",

@@ -1,7 +1,7 @@
 import MediaPage from './MediaPage';
 import React, { useState } from 'react';
 import { Pause, Play, RefreshCw } from 'lucide-react';
-import { adminMockService } from '../api/adminMockService';
+import { apiUrl } from '../../config';
 
 const TABS = [
   { id: 'live', label: 'Live' },
@@ -12,10 +12,27 @@ const TABS = [
   { id: 'dedup', label: 'De-dup report' },
 ];
 
-export default function PipelinePage({ automationStatus, onToggleAutopilot, onTriggerSingle, toggling }) {
+export default function PipelinePage({ articles, automationStatus, onToggleAutopilot, onTriggerSingle, toggling }) {
   const [tab, setTab] = useState('live');
-  const [data] = useState(() => adminMockService.getPipelineData());
-  const [sources, setSources] = useState(data.sources);
+  const [busy, setBusy] = useState(false);
+  const [providers, setProviders] = useState([]);
+  const run = async task => {
+    setBusy(true);
+    setNotice('');
+    try { setNotice(await task()); }
+    catch (err) { setNotice('Failed: ' + err.message); }
+    finally { setBusy(false); }
+  };
+  const check = async () => {
+    setProviders([]);
+    const token = localStorage.getItem('worldgames_admin_token');
+    const res = await fetch(apiUrl('/api/v1/admin-ops/provider-health'), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+    if (!res.ok) throw new Error('Provider check unavailable.');
+    setProviders((await res.json()).providers);
+    return 'Checked ' + new Date().toLocaleTimeString();
+  };
+  const matrix = new Map();
+  for (const article of articles) matrix.set(article.category, (matrix.get(article.category) || 0) + 1);
   const [notice, setNotice] = useState('');
   const isRunning = Boolean(automationStatus?.is_running);
 
@@ -24,16 +41,16 @@ export default function PipelinePage({ automationStatus, onToggleAutopilot, onTr
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">Pipeline</h1>
-          <p className="text-xs text-[var(--wg-muted)]">10-stage engine telemetry, Steam/RSS connectors, topic matrix, and de-duplication</p>
+          <p className="text-xs text-[var(--wg-muted)]">Scheduler status, saved articles, provider checks and image reuse</p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={onTriggerSingle} className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
+          <button type="button" disabled={busy || toggling} onClick={() => run(onTriggerSingle)} className="h-10 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] px-4 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
             <RefreshCw className="w-3.5 h-3.5 text-[#7C3AED]" /> Trigger 1 Run
           </button>
           <button
             type="button"
-            disabled={toggling}
-            onClick={onToggleAutopilot}
+            disabled={toggling || busy || !automationStatus}
+            onClick={() => run(onToggleAutopilot)}
             className={`h-10 rounded-[12px] px-4 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
               isRunning ? 'bg-amber-500 text-[#0B0E17]' : 'bg-[#7C3AED] text-white'
             }`}
@@ -59,88 +76,31 @@ export default function PipelinePage({ automationStatus, onToggleAutopilot, onTr
         ))}
       </div>
 
-      {notice && <div className="rounded-[12px] border border-[#A3E635]/40 bg-[#A3E635]/15 px-4 py-2 text-xs font-semibold">{notice}</div>}
-
-      {tab === 'live' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {data.live.map((item) => (
-            <div key={item.attemptId} className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <img src="/brand/loader.svg" alt="" className="w-8 h-8" />
-                <div>
-                  <p className="text-sm font-bold">{item.topic}</p>
-                  <p className="text-xs text-[var(--wg-muted)]">{item.stage} · {item.provider}</p>
-                </div>
-              </div>
-              <span className="text-xs font-mono font-bold text-[#A3E635]">{item.elapsedSec}s</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === 'runs' && (
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="border-b border-[var(--wg-border)] text-left text-[var(--wg-muted)]">
-                <th className="p-3">Run</th><th className="p-3">Stage</th><th className="p-3">Model</th><th className="p-3">Tokens</th><th className="p-3">Latency</th><th className="p-3">Result</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--wg-border)]">
-              {data.runs.map((r) => (
-                <tr key={r.id}>
-                  <td className="p-3 font-mono">{r.id}</td><td className="p-3 font-semibold">{r.stage}</td><td className="p-3">{r.model}</td>
-                  <td className="p-3">{r.tokensIn}/{r.tokensOut}</td><td className="p-3">{r.latencyMs}ms</td>
-                  <td className="p-3"><span className="rounded-full bg-[#A3E635]/20 px-2 py-0.5 text-[#A3E635] font-semibold">{r.result}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {tab === 'sources' && (
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] divide-y divide-[var(--wg-border)]">
-          {sources.map((s) => (
-            <div key={s.id} className="p-4 flex items-center justify-between text-xs">
-              <div><p className="font-bold text-sm">{s.name}</p><p className="text-[var(--wg-muted)]">{s.type} · {s.lastStatus}</p></div>
-              <div className="flex items-center gap-3">
-                <button type="button" onClick={() => setNotice(`Tested "${s.name}": ${s.lastStatus}`)} className="rounded-[10px] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">Test now</button>
-                <input type="checkbox" checked={s.enabled} onChange={() => setSources(sources.map((x) => (x.id === s.id ? { ...x, enabled: !x.enabled } : x)))} />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === 'matrix' && (
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead><tr className="border-b border-[var(--wg-border)] text-left text-[var(--wg-muted)]"><th className="p-3">Angle</th><th className="p-3 text-right">Open</th><th className="p-3 text-right">Used</th></tr></thead>
-            <tbody className="divide-y divide-[var(--wg-border)]">
-              {data.topicMatrix.map((m) => (
-                <tr key={m.angle}><td className="p-3 font-semibold">{m.angle}</td><td className="p-3 text-right font-bold text-[#A3E635]">{m.open}</td><td className="p-3 text-right">{m.used}</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {tab === 'schedule' && (
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5 text-xs space-y-2">
-          <p className="font-bold text-sm">Cadence: Every 5 min (300s interval)</p>
-          <p className="text-[var(--wg-muted)]">
-            Next publish slot:{' '}
-            {automationStatus?.quota_reached ||
-            (automationStatus?.articles_generated_today ?? 0) >= (automationStatus?.daily_limit ?? 200)
-              ? 'Daily quota reached'
-              : automationStatus?.seconds_until_next_run
-              ? `${automationStatus.seconds_until_next_run}s`
-              : 'Active'}
-          </p>
-        </div>
-      )}
-
+      <p role="status" className="text-sm">{busy ? 'Waiting for server...' : notice}</p>
+      <section className="text-sm space-y-3">
+        {(tab === 'live' || tab === 'schedule') && <div className="wg-surface p-5 space-y-2">
+          <h2 className="font-bold">Scheduler: {automationStatus ? isRunning ? 'Running' : 'Paused' : 'Unavailable'}</h2>
+          <p>Today: {automationStatus?.articles_generated_today ?? '-'} / {automationStatus?.daily_limit ?? '-'}</p>
+          <p>Interval: {automationStatus?.interval_seconds ? automationStatus.interval_seconds / 60 + ' min' : 'Unavailable'}</p>
+          <p>Next run: {automationStatus?.next_run_at ? new Date(automationStatus.next_run_at).toLocaleString() : 'No scheduled time'}</p>
+          <p>Ready: {articles.filter(a => a.status === 'READY').length} | Held: {articles.filter(a => a.status === 'IN_REVIEW').length}</p>
+        </div>}
+        {tab === 'runs' && <>
+          <h2>Latest saved articles</h2>
+          {!articles.length && <p>No saved articles.</p>}
+          {articles.slice(0, 30).map(a => <div key={a.id} className="wg-surface p-3 flex gap-4 justify-between">
+            <span>{a.title}</span><strong>{a.status}</strong><time>{new Date(a.created_at).toLocaleString()}</time>
+          </div>)}
+        </>}
+        {tab === 'sources' && <>
+          <button disabled={busy} className="bg-[#7C3AED] p-3 rounded-lg text-white" onClick={() => run(check)}>Check live providers</button>
+          {providers.map(p => <div key={p.name} className="wg-surface p-3 flex justify-between gap-3"><span>{p.name}</span><strong>{p.status}</strong></div>)}
+        </>}
+        {tab === 'matrix' && <>
+          <h2>Articles by category</h2>
+          {[...matrix].map(([name, n]) => <div className="wg-surface p-3 flex justify-between" key={name}><span>{name}</span><strong>{n}</strong></div>)}
+        </>}
+      </section>
       {tab === 'dedup' && <MediaPage duplicatesOnly />}
     </div>
   );

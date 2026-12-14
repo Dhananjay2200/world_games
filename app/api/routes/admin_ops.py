@@ -69,9 +69,9 @@ def _ensure_tables() -> None:
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """))
-        conn.execute(text("""
+        conn.execute(text(f"""
             CREATE TABLE IF NOT EXISTS admin_team_users (
-                id SERIAL PRIMARY KEY,
+                id {identity} PRIMARY KEY,
                 name VARCHAR(160) NOT NULL,
                 email VARCHAR(255) UNIQUE NOT NULL,
                 role VARCHAR(32) NOT NULL DEFAULT 'Editor',
@@ -83,9 +83,9 @@ def _ensure_tables() -> None:
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """))
-        conn.execute(text("""
+        conn.execute(text(f"""
             CREATE TABLE IF NOT EXISTS admin_login_history (
-                id SERIAL PRIMARY KEY,
+                id {identity} PRIMARY KEY,
                 user_email VARCHAR(255) NOT NULL,
                 role VARCHAR(32) DEFAULT 'Owner',
                 ip_address VARCHAR(128) DEFAULT '',
@@ -221,7 +221,8 @@ def _seed_initial_users(db) -> None:
     count = db.execute(text("SELECT COUNT(*) FROM admin_team_users")).scalar() or 0
     if count == 0:
         s = get_settings()
-        owner_email = f"{(s.ADMIN_USERNAME or 'admin').strip()}@worldgame.in"
+        username = (s.ADMIN_USERNAME or "admin").strip()
+        owner_email = username if "@" in username else f"{username}@worldgame.in"
         secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
         db.execute(
             text("""
@@ -229,13 +230,6 @@ def _seed_initial_users(db) -> None:
                 VALUES (:name, :email, 'Owner', FALSE, TRUE, :secret, 'active', CURRENT_TIMESTAMP)
             """),
             {"name": s.ADMIN_USERNAME or "Admin", "email": owner_email, "secret": secret},
-        )
-        db.execute(
-            text("""
-                INSERT INTO admin_login_history (user_email, role, ip_address, user_agent, method, success)
-                VALUES (:email, 'Owner', '127.0.0.1', 'Admin Portal', 'password', TRUE)
-            """),
-            {"email": owner_email},
         )
         db.commit()
 
@@ -650,7 +644,7 @@ def get_admin_settings(_admin: str = Depends(require_admin)):
         return {
             "settings": defaults,
             "integrations_status": _integration_status(),
-            "updated_at": row[1].isoformat() if row and row[1] else None,
+            "updated_at": row[1] if row else None,
         }
     finally:
         db.close()
@@ -669,8 +663,17 @@ def save_admin_settings(payload: Dict[str, Any], _admin: str = Depends(require_a
     integrations["ga4Id"] = measurement
     integrations["ga4Disabled"] = not measurement
     pub = settings_data.get("publishing", {})
-    if "dailyTarget" in pub:
-        pub["dailyTarget"] = max(200, int(pub["dailyTarget"] or 200))
+    if not isinstance(pub, dict):
+        raise HTTPException(400, "Invalid publishing settings.")
+    for field, minimum, maximum in (("dailyTarget", 200, 2147483647), ("cadenceMinutes", 1, 1440)):
+        if field in pub:
+            try:
+                value = int(pub[field])
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"Enter a whole number for {field}.")
+            if not minimum <= value <= maximum:
+                raise HTTPException(400, f"{field} must be between {minimum} and {maximum}.")
+            pub[field] = value
     db = SessionLocal()
     try:
         db.execute(
@@ -682,6 +685,9 @@ def save_admin_settings(payload: Dict[str, Any], _admin: str = Depends(require_a
             {"sj": json.dumps(settings_data)},
         )
         auto = db.query(AutomationState).first()
+        if not auto and pub:
+            auto = AutomationState(is_running=False)
+            db.add(auto)
         if auto:
             if pub.get("dailyTarget"):
                 auto.daily_limit = max(200, int(pub["dailyTarget"]))
@@ -701,10 +707,14 @@ def test_smtp_connection(payload: Dict[str, Any], _admin: str = Depends(require_
         return {"ok": False, "message": "SMTP_HOST is not configured in .env"}
     recipient = (payload.get("email") or cfg.SMTP_FROM_EMAIL or cfg.SMTP_USERNAME).strip()
     try:
+        if not _valid_address(recipient):
+            raise HTTPException(400, "Enter a valid recipient email.")
         res = _send_smtp_mail(recipient, "World Game — SMTP Test", "SMTP connection test succeeded.")
         return {"ok": res["emailed"], "message": res["note"]}
-    except Exception as exc:
-        return {"ok": False, "message": f"SMTP test failed: {exc}"}
+    except HTTPException:
+        raise
+    except Exception:
+        return {"ok": False, "message": "SMTP test failed. Check the mail server and credentials."}
 
 
 class InviteUserPayload(BaseModel):
@@ -767,7 +777,7 @@ def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: 
                 INSERT INTO admin_login_history (user_email, role, ip_address, user_agent, method, success)
                 VALUES (:email, :role, :ip, :ua, 'invited', TRUE)
             """),
-            {"email": email, "role": role, "ip": request.client.host if request.client else "", "ua": f"Invited by {admin_user}"},
+            {"email": email, "role": role, "ip": request.client.host if request.client else "", "ua": f"Invited by {admin_user['sub']}"},
         )
         db.commit()
         return {"user": dict(row)}
@@ -803,14 +813,16 @@ def setup_user_totp(user_id: int, _admin: str = Depends(require_admin)):
     _ensure_tables()
     db = SessionLocal()
     try:
-        row = db.execute(text("SELECT id, email, totp_secret FROM admin_team_users WHERE id = :id"), {"id": user_id}).mappings().first()
+        row = db.execute(text("SELECT id, email, totp_secret, totp_enabled FROM admin_team_users WHERE id = :id"), {"id": user_id}).mappings().first()
         if not row:
             raise HTTPException(status_code=404, detail="User not found")
+        if row["totp_enabled"]:
+            raise HTTPException(409, "Authenticator already enrolled.")
         secret = row["totp_secret"] or base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
         db.execute(text("UPDATE admin_team_users SET totp_secret = :s WHERE id = :id"), {"id": user_id, "s": secret})
         db.commit()
         uri = f"otpauth://totp/WorldGame:{row['email']}?secret={secret}&issuer=WorldGame"
-        return {"secret": secret, "otpauth_url": uri, "current_code_hint": _generate_totp_code(secret)}
+        return {"secret": secret, "otpauth_url": uri}
     finally:
         db.close()
 
@@ -847,7 +859,9 @@ def delete_admin_user(user_id: int, _admin: str = Depends(require_admin)):
     _ensure_tables()
     db = SessionLocal()
     try:
-        db.execute(text("DELETE FROM admin_team_users WHERE id = :id"), {"id": user_id})
+        result = db.execute(text("DELETE FROM admin_team_users WHERE id = :id"), {"id": user_id})
+        if not result.rowcount:
+            raise HTTPException(404, "User not found")
         db.commit()
         return {"deleted": True}
     finally:

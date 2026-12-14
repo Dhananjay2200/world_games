@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -17,6 +17,7 @@ import { formatPublishedDate } from '../../utils/formatters';
 
 const TABS = [
   { id: 'PUBLISHED', label: 'Published' },
+  { id: 'DRAFT', label: 'Drafts' },
   { id: 'READY', label: 'Ready' },
   { id: 'IN_REVIEW', label: 'Held' },
   { id: 'REJECTED', label: 'Rejected' },
@@ -33,6 +34,7 @@ export default function ArticlesPage({
   onPreviewArticle,
   onPublishArticle,
   onBatchPublish,
+  onAction,
   onDeleteArticle,
   onToggleCommentVisibility,
   onDeleteComment,
@@ -72,6 +74,19 @@ export default function ArticlesPage({
   const notify = (msg) => {
     setNotice(msg);
     setTimeout(() => setNotice(''), 3000);
+  };
+
+  useEffect(() => { setSelected(new Set()); setPage(1); }, [tab, search, catFilter, dateFilter, minQuality]);
+  const perform = async (task, message) => {
+    if (publishing) return;
+    setPublishing(true);
+    try {
+      await task();
+      setSelected(new Set());
+      notify(message);
+    } catch (err) {
+      notify(err.message || 'Action failed.');
+    } finally { setPublishing(false); }
   };
 
   const totalWholeBlogLikes = useMemo(
@@ -158,7 +173,7 @@ export default function ArticlesPage({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onToggleCommentVisibility?.(cm.id, Boolean(cm.is_hidden))}
+                    onClick={() => perform(() => onToggleCommentVisibility(cm.id, Boolean(cm.is_hidden)), 'Comment updated.')}
                     className="h-9 rounded-[12px] border border-[var(--wg-border)] px-3 font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {cm.is_hidden ? <Eye className="w-3.5 h-3.5 text-[#A3E635]" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -166,7 +181,7 @@ export default function ArticlesPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDeleteComment?.(cm.id)}
+                    onClick={() => window.confirm('Delete this comment?') && perform(() => onDeleteComment(cm.id), 'Comment deleted.')}
                     className="h-9 rounded-[12px] bg-red-600/20 text-red-400 px-3 font-semibold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" /> Delete
@@ -284,22 +299,19 @@ export default function ArticlesPage({
           {selected.size > 0 && (
             <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-[#7C3AED] bg-[#7C3AED]/15 px-4 py-2.5 text-xs">
               <span className="font-bold">{selected.size} selected</span>
-              {(tab === 'IN_REVIEW' || tab === 'READY' || tab === 'ARCHIVED') && (
+              {(tab === 'DRAFT' || tab === 'IN_REVIEW' || tab === 'READY' || tab === 'ARCHIVED') && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    await onBatchPublish?.(Array.from(selected));
-                    setSelected(new Set());
-                  }}
+                  onClick={() => perform(() => onBatchPublish([...selected]), 'Selection published.')}
                   className="rounded-[10px] bg-[#A3E635] text-[#0B0E17] px-3 py-1.5 font-bold cursor-pointer inline-flex items-center gap-1"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" /> Publish selected
                 </button>
               )}
-              <button type="button" onClick={() => notify(`Archived ${selected.size} articles.`)} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
+              <button type="button" onClick={() => window.confirm('Archive selected articles?') && perform(() => onAction('archive', [...selected]), 'Selection archived.')} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
                 Archive selected
               </button>
-              <button type="button" onClick={() => notify('Re-run image queued.')} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
+              <button type="button" onClick={() => perform(() => onAction('image', [...selected]), 'Images updated.')} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
                 Re-run image
               </button>
             </div>
@@ -364,7 +376,7 @@ export default function ArticlesPage({
                           <button type="button" title="Preview" onClick={() => onPreviewArticle?.(a)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
                             <Eye className="w-4 h-4 text-[#7C3AED]" />
                           </button>
-                          {(tab === 'IN_REVIEW' || tab === 'READY' || tab === 'ARCHIVED') && (
+                          {(tab === 'DRAFT' || tab === 'IN_REVIEW' || tab === 'READY' || tab === 'ARCHIVED') && (
                             <button
                               type="button"
                               disabled={publishing}
@@ -385,14 +397,14 @@ export default function ArticlesPage({
                             </button>
                           )}
                           {tab === 'IN_REVIEW' && (
-                            <button type="button" onClick={() => notify(`Rejected #${a.id}`)} className="inline-flex items-center gap-1 rounded-lg bg-red-600 text-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer">
+                            <button type="button" onClick={() => perform(() => onAction('reject', [a.id]), 'Article rejected.')} className="inline-flex items-center gap-1 rounded-lg bg-red-600 text-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer">
                               <XCircle className="w-3.5 h-3.5" /> Reject
                             </button>
                           )}
-                          <button type="button" title="Pin to hero" onClick={() => notify(`Pinned "${a.title}" to hero.`)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
+                          <button type="button" disabled={a.status !== 'PUBLISHED'} title={a.hero_pinned ? 'Unpin hero' : 'Pin to hero'} onClick={() => perform(() => onAction(a.hero_pinned ? 'unpin' : 'pin', [a.id]), 'Hero updated.')} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
                             <Pin className="w-4 h-4 text-[#A3E635]" />
                           </button>
-                          <button type="button" title="Replace image" onClick={() => notify(`Image queued for #${a.id}.`)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
+                          <button type="button" title="Replace image" onClick={() => perform(() => onAction('image', [a.id]), 'Image updated.')} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
                             <ImageIcon className="w-4 h-4" />
                           </button>
                           <button type="button" title="Quality report" onClick={() => notify(`Quality score: ${a.score ?? 'N/A'}`)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
@@ -400,8 +412,8 @@ export default function ArticlesPage({
                           </button>
                           <button
                             type="button"
-                            title="Archive / Delete"
-                            onClick={() => onDeleteArticle?.(a.id)}
+                            title="Delete permanently"
+                            onClick={() => window.confirm('Permanently delete ' + a.title + '?') && perform(() => onDeleteArticle(a.id), 'Article deleted.')}
                             className="p-1.5 rounded-lg hover:bg-red-500/15 text-red-400 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />

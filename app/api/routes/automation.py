@@ -5,7 +5,7 @@ Autonomous Generation Scheduler API Route.
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.api.routes.auth import require_admin
 from app.database.session import SessionLocal
 from app.database.models import AutomationState, GameArticle
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/automation", tags=["Automation"])
 
 
 class StartAutomationRequest(BaseModel):
-    interval_seconds: int = 300
+    interval_seconds: int | None = Field(None, ge=1, le=86400)
 
 
 @router.post("/start")
@@ -26,7 +26,7 @@ async def start_automation(req: StartAutomationRequest, _admin: str = Depends(re
     status_payload = get_automation_status()
     return {
         "status": "success",
-        "message": f"Autonomous generation daemon active (Interval: {req.interval_seconds}s).",
+        "message": f"Autonomous generation daemon active (Interval: {status_payload['interval_seconds']}s).",
         **status_payload,
     }
 
@@ -79,6 +79,7 @@ def get_automation_status():
             "is_running": running,
             "daily_limit": daily_limit,
             "daily_target": daily_limit,
+            "interval_seconds": state.interval_seconds if state else 300,
             "articles_generated_today": today_count,
             "quota_reached": quota_reached,
             "next_run_at": next_run_at,
