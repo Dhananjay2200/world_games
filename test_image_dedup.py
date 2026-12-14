@@ -1,4 +1,5 @@
-﻿import unittest
+import unittest
+import httpx
 from unittest.mock import patch
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -38,7 +39,9 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.publish({"image_url": "https://other/new", "image_hash": "a"*31+"b"}))
         self.assertTrue(self.publish(self.second))
 
-    async def test_select_next(self):
+    @patch("app.services.image_service.get_settings")
+    async def test_select_next(self, settings):
+        settings.return_value.UNSPLASH_ACCESS_KEY = ""
         service = ImageService()
         index = ImageIndex()
         index.add(self.first["image_url"], self.first["image_hash"])
@@ -54,6 +57,50 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
             result = await service._choose(None, "Basketball", "Stephen Curry returns", index)
             self.assertEqual(result["image_url"], "new")
             self.assertEqual(fetch.await_count, 2)
+
+    @patch("app.services.image_service.get_settings")
+    async def test_unsplash_selection(self, settings):
+        settings.return_value.UNSPLASH_ACCESS_KEY = "test"
+        index = ImageIndex()
+        index.add(self.first["image_url"], self.first["image_hash"])
+        calls = []
+
+        def respond(request):
+            calls.append(request.url.path)
+            self.assertEqual(request.headers["Authorization"], "Client-ID test")
+            if request.url.path == "/search/photos":
+                self.assertEqual(request.url.params["query"], "Basketball")
+                return httpx.Response(200, json={"results": [
+                    {"urls": {"regular": f"https://images.unsplash.com/photo-{n}?ixid=abc"},
+                     "user": {"username": "sam", "name": "Sam"},
+                     "alt_description": "Basketball court",
+                     "links": {"download_location": f"https://api.unsplash.com/photos/{n}/download?ixid=abc"}}
+                    for n in (1, 2)
+                ]})
+            return httpx.Response(200, json={})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with patch("app.services.image_service.photo_hash", return_value="b"*32) as fingerprint:
+                image = await ImageService()._choose(client, "Basketball", None, index)
+        self.assertEqual(calls, ["/search/photos", "/photos/2/download"])
+        self.assertEqual(fingerprint.await_count, 1)
+        self.assertEqual(image["image_url"], "https://images.unsplash.com/photo-2?ixid=abc")
+        self.assertEqual(image["attribution"], "Photo by Sam (@sam) on Unsplash")
+
+    @patch("app.services.image_service.get_settings")
+    async def test_unsplash_fallback(self, settings):
+        settings.return_value.UNSPLASH_ACCESS_KEY = "test"
+        service = ImageService()
+
+        async def commons(*args):
+            yield dict(self.second, title="Basketball")
+
+        transport = httpx.MockTransport(lambda request: httpx.Response(429))
+        async with httpx.AsyncClient(transport=transport) as client:
+            with patch.object(service, "commons", commons), patch(
+                    "app.services.image_service.photo_hash", return_value="b"*32):
+                image = await service._choose(client, "Basketball", None, ImageIndex())
+        self.assertEqual(image["attribution"], "artist")
 
     async def test_repair(self):
         self.publish(self.first)

@@ -1,3 +1,4 @@
+import ImageCredit from './ImageCredit';
 import React, { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -287,9 +288,10 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
           </div>
           {(article.image_caption || article.image_attribution) && (
             <figcaption className="px-4 py-3 text-xs text-[#9CA3AF] flex flex-wrap items-center justify-between gap-2 border-t border-[#232A38] bg-[#151A23]">
-              <span className="truncate">
-                {article.image_caption || article.image_attribution}
-              </span>
+              <div className="min-w-0">
+                {article.image_caption && <p>{article.image_caption}</p>}
+                <ImageCredit article={article} />
+              </div>
               {article.image_license && (
                 <span className="text-[#10B981] font-mono text-[11px] shrink-0">
                   {article.image_license}

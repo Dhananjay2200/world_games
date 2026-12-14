@@ -1,4 +1,4 @@
-﻿"""Discover attributable photos and reject reused or unsuitable candidates."""
+"""Discover attributable photos and reject reused or unsuitable candidates."""
 import asyncio
 from html import unescape
 import re
@@ -53,6 +53,31 @@ async def photo_hash(client, url):
 
 class ImageService:
     headers = {"User-Agent": "WorldGame/1.0 (https://worldgame.in)"}
+
+    async def unsplash(self, client, query, offset):
+        key = get_settings().UNSPLASH_ACCESS_KEY.strip()
+        if not key or offset or getattr(self, "_skip_unsplash", False):
+            return
+        headers = {"Authorization": f"Client-ID {key}", "Accept-Version": "v1"}
+        response = await client.get("https://api.unsplash.com/search/photos",
+                                    params={"query": query, "orientation": "landscape",
+                                            "content_filter": "high", "per_page": 15},
+                                    headers=headers, follow_redirects=False, timeout=4)
+        response.raise_for_status()
+        for photo in response.json().get("results", []):
+            user = photo.get("user") or {}
+            handle = user.get("username") or ""
+            url = (photo.get("urls") or {}).get("regular") or ""
+            tracking = (photo.get("links") or {}).get("download_location") or ""
+            if not (re.fullmatch(r"[A-Za-z0-9_-]{1,80}", handle)
+                    and url.startswith("https://images.unsplash.com/")
+                    and re.fullmatch(r"https://api[.]unsplash[.]com/photos/[A-Za-z0-9_-]+/download(?:[?][^#]*)?", tracking)):
+                continue
+            artist = plain(user.get("name"))[:200] or handle
+            caption = plain(photo.get("alt_description") or photo.get("description"))
+            yield {"title": caption, "caption": caption or query, "image_url": url,
+                   "attribution": f"Photo by {artist} (@{handle}) on Unsplash",
+                   "license": "Unsplash License", "tracking": tracking}
 
     async def commons(self, client, query, offset):
         response = await client.get("https://commons.wikimedia.org/w/api.php", params={
@@ -116,7 +141,7 @@ class ImageService:
     async def _choose(self, client, topic, headline, used):
         tried = set()
         for term, subject, offset in queries(topic, headline):
-            for provider in (self.commons, self.openverse, self.pexels):
+            for provider in (self.unsplash, self.commons, self.openverse, self.pexels):
                 try:
                     async for image in provider(client, term, offset):
                         if subject and subject.casefold() not in image["title"].replace("_", " ").casefold():
@@ -127,15 +152,28 @@ class ImageService:
                         tried.add(url)
                         digest = await photo_hash(client, url)
                         if digest and not used.match(url, digest):
+                            if image.get("tracking"):
+                                key = get_settings().UNSPLASH_ACCESS_KEY.strip()
+                                tracked = await client.get(image["tracking"], headers={
+                                    "Authorization": f"Client-ID {key}", "Accept-Version": "v1",
+                                }, follow_redirects=False, timeout=4)
+                                tracked.raise_for_status()
                             return {"image_url": url, "image_hash": digest,
                                     "caption": image["caption"][:500],
                                     "license": image["license"][:100],
                                     "attribution": image["attribution"][:500]}
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError) as exc:
+                    if provider == self.unsplash:
+                        self._skip_unsplash = True
                     logger.debug(f"Image provider {provider.__name__}: {type(exc).__name__}")
         return {}
 
     async def get_permitted_image(self, topic_name, category, used=None, headline=None):
+        self._skip_unsplash = False
+        if headline and topic_name in {"Game News", "Releases", "Updates", "Indian Gaming", "Esports"}:
+            # These are feed sections, so use the actual headline for image discovery.
+            topic_name = " ".join(headline.split()[:10])
+            headline = None
         async with httpx.AsyncClient(timeout=6, headers=self.headers) as client:
             try:
                 return await asyncio.wait_for(

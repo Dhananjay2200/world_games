@@ -1,3 +1,4 @@
+import ImageCredit from './ImageCredit';
 import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -65,7 +66,7 @@ export default function PlaybookModal({ article, onClose }) {
             {/* Image Attribution Tag */}
             {article.image_attribution && (
               <div className="absolute bottom-3 left-6 right-6 flex items-center justify-between text-xs text-slate-400 bg-slate-950/70 backdrop-blur-sm px-3 py-1.5 rounded-lg border border-slate-800/80">
-                <span className="truncate">{article.image_attribution}</span>
+                <ImageCredit article={article} />
                 <span className="shrink-0 font-medium text-emerald-400 ml-2">{article.image_license || 'Verified License'}</span>
               </div>
             )}

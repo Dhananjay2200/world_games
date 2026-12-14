@@ -196,7 +196,7 @@ async def seo_node(state: WorldGamesState) -> Dict[str, Any]:
 
 
 async def image_node(state: WorldGamesState) -> Dict[str, Any]:
-    """Node 6: Discovers Wikimedia Commons permitted imagery and attribution."""
+    """Node 6: Selects an attributable image across configured providers."""
     logger.info("[Workflow] Node 6: Discovering Media & Images...")
     topic = state["topic"]
     service = ImageService()
