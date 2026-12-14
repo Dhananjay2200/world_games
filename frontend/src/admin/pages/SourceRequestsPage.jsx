@@ -132,10 +132,11 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
       const res = await fetch(apiUrl(`/api/v1/admin-ops/source-requests/${selected.id}/reject`), {
         method: 'POST',
         headers,
-        body: JSON.stringify({ reason: rejectReason.trim() }),
+        body: JSON.stringify({ reason: rejectReason.trim(), notify_existing: selected.status === 'rejected' }),
       });
       if (res.ok) {
-        setToast('Request rejected with reason.');
+        const data = await res.json();
+        setToast(data.note || 'Request rejected.');
         setSelected(null);
         await loadRequests();
       } else {
@@ -240,7 +241,17 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
 
               {selected.status !== 'pending' ? (
                 <div className="whitespace-pre-wrap break-words text-sm">
-                  {selected.status === 'sent' ? selected.sent_email_body : selected.rejection_reason}
+                  {selected.sent_email_body || selected.rejection_reason}
+                  {selected.status === 'rejected' && !selected.sent_email_body && (
+                    selected.requester_email ? (
+                      <div className="mt-3 space-y-2">
+                        <label className="block">Review the reason before emailing {selected.requester_email}
+                          <textarea className="mt-2 w-full p-3 rounded-lg bg-[var(--wg-input-bg)]" value={rejectReason} onChange={e => setRejectReason(e.target.value)} />
+                        </label>
+                        <button type="button" disabled={busy || !rejectReason.trim()} onClick={handleReject} className="px-4 h-10 rounded-lg bg-rose-600 text-white text-xs font-bold">Send rejection email</button>
+                      </div>
+                    ) : <p>No requester email on file.</p>
+                  )}
                 </div>
               ) : <>
               <div className="space-y-2.5">
@@ -257,9 +268,10 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
 
               <div className="border-t border-[var(--wg-border)] pt-3 space-y-2">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-rose-400">Reject with Reason</p>
+                <p className="text-xs text-[var(--wg-muted)]">{selected.requester_email ? 'This reason will be emailed to ' + selected.requester_email : 'No requester email on file. Only the rejection will be saved.'}</p>
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input type="text" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Reason for rejecting request..." className="flex-1 h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
-                  <button type="button" disabled={busy} onClick={handleReject} className="px-4 h-10 rounded-[10px] bg-rose-600 text-white text-xs font-bold cursor-pointer">Reject</button>
+                  <button type="button" disabled={busy} onClick={handleReject} className="px-4 h-10 rounded-[10px] bg-rose-600 text-white text-xs font-bold cursor-pointer">{selected.requester_email ? 'Reject and email' : 'Reject without email'}</button>
                 </div>
               </div>
               </>}

@@ -1,4 +1,4 @@
-﻿"""Run the real request routes with a disposable DB and fake SMTP."""
+"""Run the real request routes with a disposable DB and fake SMTP."""
 import unittest
 from unittest.mock import patch
 
@@ -63,6 +63,35 @@ class InboxTests(unittest.TestCase):
             self.assertEqual(res.status_code, code)
         self.assertEqual(self.inbox()[0]["handled_by"], "desk")
         self.assertEqual(self.inbox()[0]["status"], "rejected")
+
+    @patch.object(ops, "_send_smtp_mail")
+    def test_rejection_email(self, mail):
+        self.client.post(INBOX, headers=self.admin, json={"article_id": 1, "requester_email":"reader@example.org"})
+        mail.side_effect = [OSError(), {"emailed": False}, {"emailed": True}]
+        for code in (502, 503, 200, 409):
+            response = self.client.post(INBOX + "/1/reject", headers=self.admin, json={"reason": "Duplicate"})
+            self.assertEqual(response.status_code, code)
+            if code >= 500:
+                self.assertEqual(self.inbox()[0]["status"], "pending")
+        self.assertEqual(mail.call_count, 3)
+        recipient, subject, body = mail.call_args.args
+        self.assertEqual(recipient, "reader@example.org")
+        self.assertIn("Duplicate", body)
+        self.assertIn("A story", body)
+        self.assertEqual(self.inbox()[0]["sent_email_body"], body)
+        self.assertEqual(self.inbox()[0]["status"], "rejected")
+
+    @patch.object(ops, "_send_smtp_mail", return_value={"emailed": True})
+    def test_legacy_notification(self, mail):
+        self.client.post(INBOX, headers=self.admin, json={"url":"WG-1", "requester_email":"reader@example.org"})
+        with ops.engine.begin() as conn:
+            conn.execute(ops.text("UPDATE admin_source_requests SET status='rejected', rejection_reason='Internal'"))
+        for expected in (200, 409):
+            response = self.client.post(INBOX + "/1/reject", headers=self.admin,
+                                        json={"reason":"Reviewed reason", "notify_existing":True})
+            self.assertEqual(response.status_code, expected)
+        mail.assert_called_once()
+        self.assertNotIn("Internal", mail.call_args.args[2])
 
     @patch.object(ops.smtplib, "SMTP")
     @patch.object(ops, "get_settings")

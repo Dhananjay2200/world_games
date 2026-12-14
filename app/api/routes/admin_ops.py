@@ -258,6 +258,7 @@ class SendSourcesPayload(BaseModel):
 
 class RejectRequestPayload(BaseModel):
     reason: str
+    notify_existing: bool = False
 
 
 def _article_ref(value):
@@ -475,21 +476,42 @@ def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user
         raise HTTPException(status_code=400, detail="Rejection reason is required")
     db = SessionLocal()
     try:
-        res = db.execute(
-            text("""
-                UPDATE admin_source_requests
-                SET status = 'rejected', rejection_reason = :reason, handled_by = :admin, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id AND status = 'pending'
-                RETURNING id
-            """),
-            {"id": req_id, "reason": payload.reason.strip(), "admin": admin_user["sub"][:160]},
-        ).first()
-        if not res:
+        # Claim the row until SMTP accepts the message. Closing without a
+        # commit rolls back the decision if delivery fails.
+        row = db.execute(text("""
+            UPDATE admin_source_requests
+            SET status = 'rejected', rejection_reason = :reason, handled_by = :admin,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = :id AND status = :expected AND COALESCE(sent_email_body, '') = ''
+            RETURNING requester_email, article_title, article_id
+        """), {"id": req_id, "reason": payload.reason.strip(), "admin": admin_user["sub"][:160],
+               "expected": "rejected" if payload.notify_existing else "pending"}).mappings().first()
+        if not row:
             if db.execute(text("SELECT id FROM admin_source_requests WHERE id=:id"), {"id": req_id}).first():
-                raise HTTPException(409, "This request was already handled.")
-            raise HTTPException(status_code=404, detail="Source request not found")
+                raise HTTPException(409, "This request was already handled. Refresh the inbox.")
+            raise HTTPException(404, "Source request not found")
+        recipient = (row["requester_email"] or "").strip()
+        if not recipient:
+            if payload.notify_existing:
+                raise HTTPException(400, "No requester email is on file.")
+            db.commit()
+            return {"status": "rejected", "emailed": False, "note": "Rejected without email. No address on file."}
+        if not _valid_address(recipient):
+            raise HTTPException(400, "Invalid requester email. No changes saved.")
+        subject = f"World Game source request #{req_id} declined"
+        article = f'Article: {row["article_title"]}\n\n' if row["article_id"] and row["article_title"] else ""
+        body = (f"Hello,\n\nThank you for contacting World Game. We have declined your source request #{req_id}.\n\n"
+                f"{article}Reason: {payload.reason.strip()}\n\nRegards,\nWorld Game Editorial Team")
+        try:
+            result = _send_smtp_mail(recipient, subject, body)
+        except (OSError, ValueError, smtplib.SMTPException):
+            raise HTTPException(502, "Rejection email failed. No changes saved. Check SMTP and retry.")
+        if not result["emailed"]:
+            raise HTTPException(503, "Rejection email failed. Check SMTP settings. No changes saved.")
+        db.execute(text("UPDATE admin_source_requests SET sent_email_body=:body WHERE id=:id"),
+                   {"body": body, "id": req_id})
         db.commit()
-        return {"status": "rejected"}
+        return {"status": "rejected", "emailed": True, "note": f"Rejection email accepted by SMTP for {recipient}."}
     finally:
         db.close()
 
