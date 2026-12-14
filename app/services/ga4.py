@@ -3,7 +3,7 @@ from datetime import date
 import re
 
 from fastapi import HTTPException
-from google.oauth2 import service_account
+import google.auth
 from google.auth.transport.requests import AuthorizedSession
 
 from app.config import get_settings
@@ -42,7 +42,7 @@ def report(days: int, start: str = "", end: str = "", *, detailed: bool = False)
         return {key: int(values[i]["value"]) if rows else 0 for i, key in enumerate(metrics)}
 
     try:
-        credentials = service_account.Credentials.from_service_account_file(
+        credentials, _ = google.auth.load_credentials_from_file(
             path, scopes=["https://www.googleapis.com/auth/analytics.readonly"])
         with AuthorizedSession(credentials) as session:
             totals = fetch(session, "runReport", ["activeUsers", "sessions", "screenPageViews"],
