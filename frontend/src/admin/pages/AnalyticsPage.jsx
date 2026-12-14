@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Bot, Download } from 'lucide-react';
 
-const VIEWS = ['Overview', 'Search Engines', 'AI Tools & Bots', 'Per Article', 'Per Category', 'Sources', 'Devices', 'Countries', 'Real-time'];
+const VIEWS = ['Overview', 'Search Engines', 'AI Referrals', 'Per Article', 'Per Category', 'Sources', 'Devices', 'Countries', 'Real-time'];
 
 function formatDurationHuman(sec) {
   const s = Math.max(0, Math.round(Number(sec || 0)));
@@ -26,7 +26,7 @@ function countBy(items, getKey, limit = 10) {
     .slice(0, limit);
 }
 
-export default function AnalyticsPage({ trafficData = null, articles = [], onDaysChange, onDateRangeChange }) {
+export default function AnalyticsPage({ trafficData = null, articles = [], trafficError, onRefresh, onDaysChange, onDateRangeChange }) {
   const [view, setView] = useState('Overview');
   const [days, setDays] = useState(30);
   const [fromDate, setFromDate] = useState('');
@@ -48,21 +48,8 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
   const aiReferrals =
     summary.ai_referrals ??
     bySource.filter((s) => (s.source_type || '').toLowerCase() === 'ai_search').reduce((sum, s) => sum + (s.count || 0), 0);
-  const aiBots =
-    summary.ai_crawlers ??
-    bySource.filter((s) => (s.source_type || '').toLowerCase() === 'ai_crawler').reduce((sum, s) => sum + (s.count || 0), 0);
-  const searchVisits =
-    trafficData?.search_visits ??
-    bySource.filter((s) => ['search_engine', 'search_crawler'].includes((s.source_type || '').toLowerCase())).reduce((sum, s) => sum + (s.count || 0), 0);
-  const searchEngineSources = useMemo(
-    () =>
-      bySource.filter(
-        (s) =>
-          ['search_engine', 'search_crawler'].includes((s.source_type || '').toLowerCase()) ||
-          /google|bing|duckduckgo|yahoo|brave|yandex|baidu/i.test(s.source_name || '')
-      ),
-    [bySource]
-  );
+  const searchEngineSources = bySource.filter(s => s.source_type === 'search_engine');
+  const searchVisits = searchEngineSources.reduce((total, s) => total + s.count, 0);
   const avgDurationSec = useMemo(() => {
     if (summary.avg_duration_seconds != null) return summary.avg_duration_seconds;
     const withDur = allRecent.filter((r) => Number(r.duration_seconds || 0) > 0);
@@ -72,19 +59,11 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
 
   const recent = allRecent;
 
-  const aiSources = useMemo(
-    () =>
-      bySource.filter((s) =>
-        ['ai_search', 'ai_crawler'].includes((s.source_type || '').toLowerCase()) ||
-        /chatgpt|openai|perplexity|gemini|claude|copilot|gptbot|anthropic/i.test(s.source_name || '')
-      ),
-    [bySource]
-  );
-
-  const catData = useMemo(
-    () => countBy(articles, (a) => a.category || 'Esports', 8),
-    [articles]
-  );
+  const aiSources = useMemo(() => bySource.filter(s => s.source_type === 'ai_search'), [bySource]);
+  const catData = useMemo(() => {
+    const categories = new Map(articles.filter(a => a.slug).map(a => [a.slug, a.category]));
+    return countBy(recent.filter(r => r.article_slug), r => categories.get(r.article_slug) || 'Other', 8);
+  }, [articles, recent]);
 
   const activeChartData = useMemo(() => {
     switch (view) {
@@ -93,7 +72,7 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
           name: (s.source_name || 'Search').slice(0, 18),
           count: s.count ?? 0,
         }));
-      case 'AI Tools & Bots':
+      case 'AI Referrals':
         return aiSources.slice(0, 8).map((s) => ({
           name: (s.source_name || 'AI').slice(0, 18),
           count: s.count ?? 0,
@@ -109,11 +88,7 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
           (r) => r.article_slug || r.path,
           8
         );
-        if (fromEvents.length) return fromEvents;
-        return [...articles]
-          .sort((a, b) => (b.views_count || 0) - (a.views_count || 0))
-          .slice(0, 8)
-          .map((a) => ({ name: (a.title || a.slug || 'Story').slice(0, 18), count: a.views_count || 0 }));
+        return fromEvents;
       }
       case 'Devices':
         return countBy(recent, (r) => r.device_name || r.device_type || 'Desktop');
@@ -121,26 +96,24 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
         return countBy(recent, (r) => r.location || r.country || 'Unknown');
       case 'Real-time':
         return countBy(recent.slice(0, 25), (r) => r.source_name || 'Direct');
-      case 'Per Category':
       case 'Overview':
+        return bySource.map(s => ({ name: s.source_name, count: s.count }));
       default:
         return catData;
     }
   }, [view, aiSources, bySource, recent, articles, catData]);
 
   const filteredRecent = useMemo(() => {
-    if (view === 'AI Tools & Bots') {
-      return recent.filter((r) =>
-        ['ai_search', 'ai_crawler'].includes((r.source_type || '').toLowerCase()) ||
-        /chatgpt|openai|perplexity|gemini|claude|copilot|gptbot|anthropic/i.test(r.source_name || '')
-      );
+    if (view === 'AI Referrals') {
+      return recent.filter(r => r.source_type === 'ai_search');
     }
+    if (view === 'Search Engines') return recent.filter(r => r.source_type === 'search_engine');
     if (view === 'Real-time') return recent.slice(0, 20);
     return recent;
   }, [view, recent]);
 
   const exportCsv = () => {
-    const csv = `Metric,Value\nTotal Visits,${totalVisits}\nAI Referrals,${aiReferrals}\nAI & Search Bots,${aiBots + searchBots}\nAvg Duration,${avgDurationSec}`;
+    const csv = `Metric,Value\nTotal Visits,${totalVisits}\nAI Referrals,${aiReferrals}\nSearch Referrals,${searchVisits}\nAvg Duration,${avgDurationSec}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -155,7 +128,7 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">Analytics &amp; AI Tracking</h1>
-          <p className="text-xs text-[var(--wg-muted)]">Human visits, AI tool referrals, bot fetches, reading time, devices, countries, and CSV export</p>
+          <p className="text-xs text-[var(--wg-muted)]">Human visits, AI tool referrals, reading time, devices, countries, and CSV export</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 text-xs">
@@ -189,7 +162,7 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
                 onClick={() => {
                   setFromDate('');
                   setToDate('');
-                  onDateRangeChange?.('', '');
+                  onDaysChange?.(days);
                 }}
                 className="h-10 px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-semibold cursor-pointer"
               >
@@ -222,7 +195,15 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
 
       <GoogleAnalyticsReport days={days} fromDate={fromDate} toDate={toDate} />
 
-      <h2 className="font-display text-base font-bold">World Game traffic</h2>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-base font-bold">World Game traffic</h2>
+          <p role="status" className="text-xs text-[var(--wg-muted)]">
+            {trafficError ? 'Traffic unavailable. Refresh to retry.' : trafficData ? 'Excludes recognized AI and search crawlers.' : 'Loading traffic...'}
+          </p>
+        </div>
+        <button type="button" onClick={onRefresh} className="rounded-lg border border-[var(--wg-border)] px-3 py-2 text-xs font-semibold">Refresh traffic</button>
+      </div>
       <div className="flex flex-wrap gap-2">
         {VIEWS.map((v) => (
           <button key={v} type="button" onClick={() => setView(v)} className={`h-9 rounded-[12px] px-3.5 text-xs font-semibold cursor-pointer ${view === v ? 'bg-[#7C3AED] text-white' : 'bg-[var(--wg-surface)] border border-[var(--wg-border)]'}`}>
@@ -234,20 +215,20 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Total Visits</p><p className="mt-1 font-display text-2xl font-bold">{totalVisits}</p></div>
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Search Engines (Google/Bing)</p><p className="mt-1 font-display text-2xl font-bold text-[#A3E635]">{searchVisits}</p></div>
-        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI Referrals &amp; Bots</p><p className="mt-1 font-display text-2xl font-bold">{aiReferrals + aiBots}</p></div>
+        <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">AI Referrals</p><p className="mt-1 font-display text-2xl font-bold">{aiReferrals}</p></div>
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4"><p className="text-xs text-[var(--wg-muted)]">Avg Duration</p><p className="mt-1 font-display text-2xl font-bold">{formatDurationHuman(avgDurationSec)}</p></div>
       </div>
 
-      {/* AI Tools & Bot Fetch Breakdown */}
+      {/* AI referral breakdown */}
       <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5">
         <h2 className="font-display text-sm font-bold mb-3 inline-flex items-center gap-2">
-          <Bot className="w-4 h-4 text-[#A3E635]" /> AI Tools &amp; Bot Fetches
+          <Bot className="w-4 h-4 text-[#A3E635]" /> AI Referral Sources
         </h2>
-        {aiSources.length === 0 && bySource.length === 0 ? (
-          <p className="text-xs text-[var(--wg-muted)]">No AI or referral traffic recorded yet.</p>
+        {aiSources.length === 0 ? (
+          <p className="text-xs text-[var(--wg-muted)]">No AI referrals in this period.</p>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            {(aiSources.length > 0 ? aiSources : bySource).slice(0, 8).map((s, idx) => (
+            {aiSources.slice(0, 8).map((s, idx) => (
               <div key={idx} className="rounded-xl border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-3 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold truncate">{s.source_name || 'Direct'}</p>

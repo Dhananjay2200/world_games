@@ -59,7 +59,7 @@ const NextPublishCountdown = React.memo(function NextPublishCountdown({ automati
   return <>{`${m}m ${String(s).padStart(2, '0')}s`}</>;
 });
 
-export default React.memo(function DashboardPage({ articles = [], totalArticlesCount = 0, trafficData = null, automationStatus = null }) {
+export default React.memo(function DashboardPage({ articles = [], totalArticlesCount = 0, trafficError, trafficData = null, automationStatus = null }) {
   const extra = useMemo(() => adminMockService.getDashboardExtra(articles), [articles]);
   const [envProviders, setEnvProviders] = useState([]);
 
@@ -115,7 +115,7 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
   const passRate = articles.length ? Math.round(((totalPublished + readyBuffer) / articles.length) * 100) : 88;
   const visitorsToday = trafficData?.today_visits ?? trafficData?.summary?.total_visits ?? trafficData?.total_visits ?? 0;
   const totalVisitors = trafficData?.total_visits_all_time ?? trafficData?.total_visits ?? visitorsToday;
-  const avgReadSec = trafficData?.summary?.avg_duration_seconds ?? 154;
+  const avgReadSec = trafficData?.summary?.avg_duration_seconds ?? 0;
 
   const totalWritten = Math.max(articles.length, Number(totalArticlesCount || 0));
 
@@ -125,34 +125,21 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
     { label: 'Ready buffer', value: readyBuffer, icon: Layers, tone: 'text-[#7C3AED]' },
     { label: 'Pass rate (24h)', value: `${passRate}%`, icon: Activity, tone: 'text-[#A3E635]' },
     { label: 'Next publish', value: <NextPublishCountdown automationStatus={automationStatus} publishedToday={publishedToday} />, icon: Clock, tone: 'text-[#7C3AED]' },
-    { label: 'Visitors today', value: visitorsToday.toLocaleString(), icon: Eye, tone: 'text-[#7C3AED]' },
-    { label: 'Total visitors', value: totalVisitors.toLocaleString(), icon: Eye, tone: 'text-[#A3E635]' },
-    { label: 'Live now', value: Math.max(1, Math.round(visitorsToday * 0.04)), icon: Activity, tone: 'text-[#A3E635]' },
+    { label: 'Visits today', value: visitorsToday.toLocaleString(), icon: Eye, tone: 'text-[#7C3AED]' },
+    { label: 'Total visits', value: totalVisitors.toLocaleString(), icon: Eye, tone: 'text-[#A3E635]' },
+    { label: 'Sessions (5 min)', value: trafficData?.active_sessions ?? 0, icon: Activity, tone: 'text-[#A3E635]' },
     { label: 'Avg read time', value: `${Math.floor(avgReadSec / 60)}m ${avgReadSec % 60}s`, icon: Clock, tone: 'text-[#7C3AED]' },
     { label: 'API checks passed', value: envProviders.length ? `${healthyCount} / ${envProviders.length}` : '—', icon: Key, tone: 'text-[#A3E635]' },
   ];
 
-  const trafficSeries = useMemo(
-    () =>
-      Array.from({ length: 14 }, (_, i) => ({
-        date: `Day ${i + 1}`,
-        visits: 280 + Math.round(Math.sin(i / 2) * 80 + i * 22),
-      })),
-    []
-  );
+  const trafficSeries = trafficData?.daily_visits ?? [];
 
   const sourcesDonut = useMemo(() => {
     const sources = Array.isArray(trafficData?.sources) ? trafficData.sources : [];
     if (sources.length > 0) {
-      return sources.slice(0, 5).map((s) => ({ name: s.source_name || s.source || s.name || 'Direct', value: s.count || s.visits || 1 }));
+      return sources.slice(0, 5).map((s) => ({ name: s.source_name || s.source || s.name || 'Direct', value: s.count ?? s.visits ?? 0 }));
     }
-    return [
-      { name: 'Google Organic', value: 46 },
-      { name: 'Direct', value: 25 },
-      { name: 'AI Referrals', value: 15 },
-      { name: 'Social', value: 9 },
-      { name: 'Other', value: 5 },
-    ];
+    return [];
   }, [trafficData]);
 
   const topArticles = useMemo(
@@ -233,6 +220,7 @@ export default React.memo(function DashboardPage({ articles = [], totalArticlesC
             </ResponsiveContainer>
           </div>
           <div className="mt-2 space-y-1 text-xs">
+            {!sourcesDonut.length && <p>{trafficError ? 'Traffic unavailable' : trafficData ? 'No reader visits' : 'Loading traffic...'}</p>}
             {sourcesDonut.map((s, i) => (
               <div key={`${s.name}-${i}`} className="flex items-center justify-between">
                 <span className="flex items-center gap-2">

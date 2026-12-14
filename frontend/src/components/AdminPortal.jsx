@@ -83,18 +83,50 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     return () => clearInterval(t);
   }, [lockSeconds > 0]);
 
+  const [trafficRange, setTrafficRange] = useState({ days: 30 });
+  const [trafficRefresh, setTrafficRefresh] = useState(0);
+  const [trafficError, setTrafficError] = useState(false);
+  useEffect(() => {
+    if (activeTab !== 'analytics') setTrafficRange({ days: 30 });
+  }, [activeTab]);
+
+  useEffect(() => {
+    setTrafficData(null);
+    setTrafficError(false);
+    if (!token || !['analytics', 'dashboard'].includes(activeTab)) return;
+    let cancelled = false;
+    let timer;
+    const load = async () => {
+      try {
+        const { days, start, end } = trafficRange;
+        const data = await getTrafficAnalytics(token, days, 200, start, end);
+        if (!cancelled) {
+          setTrafficData(data);
+          setTrafficError(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setTrafficData(null);
+          setTrafficError(true);
+        }
+      }
+      if (!cancelled) timer = setTimeout(load, 25000);
+    };
+    load();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [token, activeTab, trafficRange, trafficRefresh]);
+
   const loadAll = useCallback(async ({ silent = false } = {}) => {
     if (!token) return;
     if (!silent) setLoading(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
 
-      const [firstRes, revRes, autoRes, cmts, traffic] = await Promise.all([
+      const [firstRes, revRes, autoRes, cmts] = await Promise.all([
         fetch(apiUrl('/api/v1/articles?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch(apiUrl('/api/v1/publish/review-queue?limit=100&offset=0'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch(apiUrl('/api/v1/automation/status'), { headers }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         getAdminComments(token).catch(() => []),
-        getTrafficAnalytics(token, 30, 200).catch(() => null),
       ]);
 
       const firstRows = Array.isArray(firstRes?.articles) ? firstRes.articles : Array.isArray(firstRes) ? firstRes : [];
@@ -116,7 +148,6 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
       setArticles((prev) => (silent ? mergeItems(prev, [...firstRows, ...revRows]) : mergeItems([], [...firstRows, ...revRows])));
       if (autoRes) setAutomationStatus(autoRes);
       setComments(Array.isArray(cmts) ? cmts : cmts?.comments || []);
-      if (traffic) setTrafficData(traffic);
 
       if (!silent && total > firstRows.length) {
         (async () => {
@@ -290,7 +321,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
         ) : (
           <Suspense fallback={<BrandLoader label="Loading section…" className="py-16" />}>
             {activeTab === 'dashboard' ? (
-              <DashboardPage articles={articles} totalArticlesCount={totalArticlesCount} trafficData={trafficData} automationStatus={automationStatus} />
+              <DashboardPage trafficError={trafficError} articles={articles} totalArticlesCount={totalArticlesCount} trafficData={trafficData} automationStatus={automationStatus} />
             ) : activeTab === 'articles' ? (
               <ArticlesPage
                 articles={articles}
@@ -409,14 +440,10 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
               <AnalyticsPage
                 trafficData={trafficData}
                 articles={articles}
-                onDaysChange={async (nextDays) => {
-                  const t = await getTrafficAnalytics(token, nextDays, 200).catch(() => null);
-                  if (t) setTrafficData(t);
-                }}
-                onDateRangeChange={async (start, end) => {
-                  const t = await getTrafficAnalytics(token, 3650, 200, start, end).catch(() => null);
-                  if (t) setTrafficData(t);
-                }}
+                trafficError={trafficError}
+                onRefresh={() => setTrafficRefresh(n => n + 1)}
+                onDaysChange={days => setTrafficRange({ days })}
+                onDateRangeChange={(start, end) => setTrafficRange({ days: 3650, start, end })}
               />
             ) : activeTab === 'sources' ? (
               <SourceRequestsPage token={token} articles={articles} />

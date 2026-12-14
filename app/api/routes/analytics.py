@@ -408,13 +408,14 @@ def get_traffic_analytics(
         except Exception:
             pass
 
-    q_filter = [TrafficEvent.created_at >= start_dt]
+    reader = TrafficEvent.source_type.notin_(("ai_crawler", "search_crawler"))
+    q_filter = [reader, TrafficEvent.created_at >= start_dt]
     if end_dt is not None:
         q_filter.append(TrafficEvent.created_at < end_dt)
 
     total_visits = db.query(func.count(TrafficEvent.id)).filter(*q_filter).scalar() or 0
-    total_visits_all_time = db.query(func.count(TrafficEvent.id)).scalar() or 0
-    today_visits = db.query(func.count(TrafficEvent.id)).filter(TrafficEvent.created_at >= today_ist_start_utc).scalar() or 0
+    total_visits_all_time = db.query(func.count(TrafficEvent.id)).filter(reader).scalar() or 0
+    today_visits = db.query(func.count(TrafficEvent.id)).filter(reader, TrafficEvent.created_at >= today_ist_start_utc).scalar() or 0
 
     source_rows = (
         db.query(TrafficEvent.source_name, TrafficEvent.source_type, func.count(TrafficEvent.id))
@@ -432,10 +433,26 @@ def get_traffic_analytics(
         .all()
     )
 
-    ai_visits = sum(cnt for _, stype, cnt in source_rows if stype in ("ai_search", "ai_crawler", "search_crawler"))
-    search_visits = sum(cnt for _, stype, cnt in source_rows if stype in ("search_engine", "search_crawler"))
+    ai_visits = sum(cnt for _, stype, cnt in source_rows if stype == "ai_search")
+    search_visits = sum(cnt for _, stype, cnt in source_rows if stype == "search_engine")
+    avg_read = db.query(func.avg(TrafficEvent.duration_seconds)).filter(
+        *q_filter, TrafficEvent.duration_seconds > 0).scalar()
+    active = db.query(func.count(func.distinct(TrafficEvent.session_id))).filter(
+        reader, TrafficEvent.session_id != "",
+        TrafficEvent.last_seen_at >= now_utc - timedelta(minutes=5)).scalar()
+    # Traffic timestamps are stored as naive UTC. Group by local calendar day.
+    day = func.date(TrafficEvent.created_at + timedelta(hours=5, minutes=30))
+    if db.get_bind().dialect.name == "sqlite":
+        day = func.date(TrafficEvent.created_at, "+330 minutes")
+    counts = {str(d): n for d, n in db.query(day, func.count(TrafficEvent.id)).filter(
+        reader, TrafficEvent.created_at >= today_ist_start_utc - timedelta(days=13)
+    ).group_by(day).all()}
+    dates = [now_ist.date() - timedelta(days=i) for i in reversed(range(14))]
 
     return {
+        "daily_visits": [{"date": d.strftime("%d %b"), "visits": counts.get(str(d), 0)} for d in dates],
+        "active_sessions": active,
+        "summary": {"avg_duration_seconds": round(avg_read or 0)},
         "days": days,
         "start_date": start_date,
         "end_date": end_date,
