@@ -7,12 +7,11 @@ const TABS = [
   { id: 'live', label: 'Live' },
   { id: 'runs', label: 'Runs' },
   { id: 'sources', label: 'Sources' },
-  { id: 'matrix', label: 'Topic matrix' },
   { id: 'schedule', label: 'Schedule' },
   { id: 'dedup', label: 'De-dup report' },
 ];
 
-export default function PipelinePage({ categoryPanel, articles, automationStatus, onToggleAutopilot, onTriggerSingle, toggling }) {
+export default function PipelinePage({ articles, automationStatus, onToggleAutopilot, onTriggerSingle, toggling }) {
   const [tab, setTab] = useState('live');
   const [busy, setBusy] = useState(false);
   const [providers, setProviders] = useState([]);
@@ -94,7 +93,6 @@ export default function PipelinePage({ categoryPanel, articles, automationStatus
           <button disabled={busy} className="bg-[#7C3AED] p-3 rounded-lg text-white" onClick={() => run(check)}>Check live providers</button>
           {providers.map(p => <div key={p.name} className="wg-surface p-3 flex justify-between gap-3"><span>{p.name}</span><strong>{p.status}</strong></div>)}
         </>}
-        {tab === 'matrix' && categoryPanel}
       </section>
       {tab === 'dedup' && <MediaPage duplicatesOnly />}
     </div>

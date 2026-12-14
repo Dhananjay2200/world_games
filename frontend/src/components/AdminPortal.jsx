@@ -146,14 +146,6 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     catch (err) { setActionError(err.message); }
   };
 
-  const categoryPanel = (
-    <CategoriesPage key={inventory.categories?.length ? "loaded" : "loading"} initialCategories={inventory.categories || []} onSave={async items => {
-      const saved = await request('admin-ops/categories', items, 'PUT');
-      setInventory(prev => ({ ...prev, categories: saved }));
-      return saved;
-    }} />
-  );
-
   const generate = async ({ brief, category, mode = 'publish' } = {}) => {
     const news = inventory.categories?.find(c => c.name === category)?.cycleType === 'NEWS';
     const data = await request('workflow/run', {
@@ -362,12 +354,15 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 onTriggerGenerate={generate}
               />
             ) : activeTab === 'categories' ? (
-              {categoryPanel}
+              <CategoriesPage key={inventory.categories?.length ? "loaded" : "loading"} initialCategories={inventory.categories || []} onSave={async items => {
+                const saved = await request('admin-ops/categories', items, 'PUT');
+                setInventory(prev => ({ ...prev, categories: saved }));
+                return saved;
+              }} />
             ) : activeTab === 'media' ? (
               <MediaPage />
             ) : activeTab === 'pipeline' ? (
               <PipelinePage
-                categoryPanel={categoryPanel}
                 automationStatus={automationStatus}
                 toggling={toggling}
                 onToggleAutopilot={async () => {
