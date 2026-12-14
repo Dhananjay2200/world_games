@@ -5,6 +5,8 @@ Modular abstraction for NVIDIA NIM and OpenAI-compatible endpoints using LangCha
 
 from typing import Optional
 from langchain_openai import ChatOpenAI
+from langchain_core.runnables import Runnable, RunnableLambda
+from openai import APIStatusError, APIConnectionError
 from app.config import get_settings
 from app.utils.logging import logger
 
@@ -14,7 +16,7 @@ def get_chat_llm(
     temperature: Optional[float] = None,
     max_tokens: Optional[int] = None,
     timeout: Optional[int] = None,
-) -> ChatOpenAI:
+) -> Runnable:
     """
     Factory function to instantiate the configured Chat LLM.
     Defaults to NVIDIA NIM via OpenAI-compatible API specifications.
@@ -31,14 +33,51 @@ def get_chat_llm(
         f"base_url={settings.NVIDIA_BASE_URL}, temp={selected_temp}"
     )
 
-    return ChatOpenAI(
-        model=selected_model,
+    options = dict(
         api_key=settings.NVIDIA_API_KEY,
         base_url=settings.NVIDIA_BASE_URL,
         temperature=selected_temp,
         max_tokens=selected_tokens,
         timeout=selected_timeout,
         max_retries=2,
+    )
+    primary = ChatOpenAI(model=selected_model, **options)
+    fallback = settings.NVIDIA_FALLBACK_MODEL
+    if model_name or settings.NVIDIA_BASE_URL.rstrip("/") != "https://integrate.api.nvidia.com/v1":
+        return primary
+
+    backups = []
+    if settings.GROQ_API_KEY.strip():
+        groq = ChatOpenAI(
+            model="openai/gpt-oss-120b",
+            api_key=settings.GROQ_API_KEY.strip(),
+            base_url="https://api.groq.com/openai/v1",
+            temperature=selected_temp,
+            # Allow room for reasoning even on short SEO and health requests.
+            max_tokens=selected_tokens + 512,
+            extra_body={"reasoning_effort": "low", "include_reasoning": False},
+            timeout=selected_timeout,
+            max_retries=0,
+        )
+
+        def validate_reply(reply):
+            if not reply.content or reply.response_metadata.get("finish_reason") == "length":
+                raise ValueError("Groq returned an empty or truncated response")
+            return reply
+
+        backups.append(groq | RunnableLambda(validate_reply))
+
+    if fallback and fallback != selected_model:
+        extra = {}
+        if fallback == "nvidia/nemotron-3.5-lightning-30b-a3b":
+            extra = {"chat_template_kwargs": {"enable_thinking": False}}
+        backups.append(ChatOpenAI(model=fallback, extra_body=extra, **options))
+
+    if not backups:
+        return primary
+    # NVIDIA reports a degraded function as HTTP 400, bypassing SDK retries.
+    return primary.with_fallbacks(
+        backups, exceptions_to_handle=(APIStatusError, APIConnectionError, ValueError)
     )
 
 
@@ -63,9 +102,11 @@ async def check_llm_connection() -> dict:
         start_time = time.time()
         response = await llm.ainvoke("Respond with single word: 'Ready'")
         latency_ms = round((time.time() - start_time) * 1000, 2)
+        actual_model = response.response_metadata.get("model_name") or settings.NVIDIA_MODEL_NAME
         return {
-            "status": "ok",
-            "model": settings.NVIDIA_MODEL_NAME,
+            "status": "ok" if actual_model == settings.NVIDIA_MODEL_NAME else "warning",
+            "model": actual_model,
+            "configured_model": settings.NVIDIA_MODEL_NAME,
             "response": response.content.strip(),
             "latency_ms": latency_ms,
         }
