@@ -87,3 +87,16 @@ def get_automation_status():
         }
     finally:
         db.close()
+
+
+@router.get("/topic-cycles")
+def get_topic_cycles():
+    """Returns round-robin topic cycle progress and per-topic today/total counts."""
+    db = SessionLocal()
+    try:
+        state = db.query(AutomationState).first()
+        daily_limit = int(state.daily_limit if state and state.daily_limit else 200)
+        from app.services.topic_cycles import get_topic_cycle_stats
+        return get_topic_cycle_stats(db, daily_limit=daily_limit)
+    finally:
+        db.close()

@@ -10,6 +10,7 @@ const GeneratePage = lazy(() => import('../admin/pages/GeneratePage'));
 const CategoriesPage = lazy(() => import('../admin/pages/CategoriesPage'));
 const MediaPage = lazy(() => import('../admin/pages/MediaPage'));
 const PipelinePage = lazy(() => import('../admin/pages/PipelinePage'));
+const TopicCyclesPage = lazy(() => import('../admin/pages/TopicCyclesPage'));
 const AnalyticsPage = lazy(() => import('../admin/pages/AnalyticsPage'));
 const SourceRequestsPage = lazy(() => import('../admin/pages/SourceRequestsPage'));
 const SettingsPage = lazy(() => import('../admin/pages/SettingsPage'));
@@ -376,6 +377,8 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 articles={articles}
                 onTriggerSingle={() => generate()}
               />
+            ) : activeTab === 'cycles' ? (
+              <TopicCyclesPage />
             ) : activeTab === 'analytics' ? (
               <AnalyticsPage />
             ) : activeTab === 'sources' ? (

@@ -41,6 +41,8 @@ async def discover_node(state: WorldGamesState) -> Dict[str, Any]:
                 target_region=state.get("target_region"),
                 target_genre=state.get("target_genre"),
             )
+            if state.get("target_genre"):
+                topic_data["category"] = state["target_genre"]
         return {"topic": topic_data, "errors": state.get("errors", [])}
     finally:
         db.close()

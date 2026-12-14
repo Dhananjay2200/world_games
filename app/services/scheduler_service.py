@@ -247,11 +247,13 @@ class SchedulerService:
                     await asyncio.wait_for(_stop_event.wait(), timeout=600)
                     continue
 
-                # Determine next cycle type from the last article in PostgreSQL so alternation stays exact across restarts:
-                # If last article was PLAYBOOK -> run NEWS next; if last was NEWS -> run PLAYBOOK next.
-                from app.database.models import GameArticle
-                last_art = db.query(GameArticle.article_type).order_by(GameArticle.id.desc()).first()
-                run_news_next = (last_art is not None and last_art[0] == "PLAYBOOK")
+                from app.services.topic_cycles import pick_next_round_robin_topic
+                rr_topic = pick_next_round_robin_topic(db, daily_limit=daily_limit)
+                rr_name = rr_topic["name"]
+                rr_type = rr_topic["article_type"]
+                rr_region = rr_topic["region"]
+                rr_country = rr_topic["country"]
+                run_news_next = (rr_type == "NEWS")
                 news_source = "espn" if (cycle_idx % 2 == 0) else "apitube"
                 candidate = (
                     await SchedulerService._pick_auto_news_candidate(db, prefer_source=news_source)
@@ -265,23 +267,39 @@ class SchedulerService:
                 if run_news_next:
                     if candidate:
                         logger.info(
-                            f"[Scheduler] Last article was PLAYBOOK -> running LIVE NEWS ({news_source.upper()}) cycle [{daily_count + 1}/{daily_limit}]: "
-                            f"'{candidate['news_angle'][:60]}...'"
+                            f"[Scheduler] Round-Robin Topic '{rr_name}' ({rr_topic['written_today'] + 1}/{rr_topic['target_today']}) "
+                            f"-> LIVE NEWS ({news_source.upper()}) [{daily_count + 1}/{daily_limit}]: '{candidate['news_angle'][:60]}...'"
                         )
                         await run_single_game_workflow(
                             topic_name=candidate["topic_name"],
-                            category=candidate["category"],
-                            region=candidate["region"],
-                            country=candidate["country"],
+                            category=rr_name,
+                            region=rr_region or candidate["region"],
+                            country=rr_country or candidate["country"],
                             article_type="NEWS",
                             news_angle=candidate["news_angle"],
                         )
                     else:
-                        logger.info(f"[Scheduler] No fresh wire news available -> triggering PLAYBOOK cycle [{daily_count + 1}/{daily_limit}]...")
-                        await run_single_game_workflow()
+                        logger.info(
+                            f"[Scheduler] Round-Robin Topic '{rr_name}' ({rr_topic['written_today'] + 1}/{rr_topic['target_today']}) "
+                            f"-> generating fresh {rr_name} article [{daily_count + 1}/{daily_limit}]..."
+                        )
+                        await run_single_game_workflow(
+                            category=rr_name,
+                            region=rr_region,
+                            country=rr_country,
+                            article_type="PLAYBOOK",
+                        )
                 else:
-                    logger.info(f"[Scheduler] Last article was NEWS (or initial) -> running PLAYBOOK cycle [{daily_count + 1}/{daily_limit}]...")
-                    pb_result = await run_single_game_workflow()
+                    logger.info(
+                        f"[Scheduler] Round-Robin Topic '{rr_name}' ({rr_topic['written_today'] + 1}/{rr_topic['target_today']}) "
+                        f"-> running PLAYBOOK [{daily_count + 1}/{daily_limit}]..."
+                    )
+                    pb_result = await run_single_game_workflow(
+                        category=rr_name,
+                        region=rr_region,
+                        country=rr_country,
+                        article_type="PLAYBOOK",
+                    )
                     pb_status = pb_result.get("status") if pb_result else None
                     pb_topic = (pb_result.get("topic") or {}).get("name", "Unknown") if pb_result else "Unknown"
 
@@ -299,14 +317,13 @@ class SchedulerService:
                             db_cand.close()
                         if candidate:
                             logger.info(
-                                f"[Scheduler] Playbook for '{pb_topic}' already exists (no sport-specific news) -> "
-                                f"moving to general latest NEWS: '{candidate['news_angle'][:60]}...'"
+                                f"[Scheduler] Playbook for '{pb_topic}' already exists -> moving to NEWS under '{rr_name}': '{candidate['news_angle'][:60]}...'"
                             )
                             await run_single_game_workflow(
                                 topic_name=candidate["topic_name"],
-                                category=candidate["category"],
-                                region=candidate["region"],
-                                country=candidate["country"],
+                                category=rr_name,
+                                region=rr_region or candidate["region"],
+                                country=rr_country or candidate["country"],
                                 article_type="NEWS",
                                 news_angle=candidate["news_angle"],
                             )
