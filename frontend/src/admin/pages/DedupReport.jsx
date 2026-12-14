@@ -29,14 +29,15 @@ function Pairs({ rows, title }) {
   );
 }
 
-export default function DedupReport() {
+export default function DedupReport({ children }) {
   const [day, setDay] = useState('');
+  const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    setReport(null);
+    setLoading(true);
     setError('');
     const path = '/api/v1/admin-ops/dedup-report' + (day ? '?day=' + day : '');
     fetch(apiUrl(path), {
@@ -46,7 +47,11 @@ export default function DedupReport() {
       if (!response.ok) throw new Error('Report unavailable (HTTP ' + response.status + ')');
       const result = await response.json();
       if (!controller.signal.aborted) setReport(result);
-    }).catch(err => { if (!controller.signal.aborted) setError(err.message); });
+    }).catch(err => {
+      if (!controller.signal.aborted) setError(err.message);
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
     return () => controller.abort();
   }, [day, reload]);
 
@@ -55,11 +60,11 @@ export default function DedupReport() {
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-lg font-bold mr-auto">Four-layer article audit</h2>
         <input aria-label="Report date (IST)" type="date" value={day || report?.day || ''}
-          onChange={e => setDay(e.target.value)} className="rounded-lg bg-[var(--wg-input-bg)] p-2 text-xs" />
-        <button type="button" disabled={!report && !error} onClick={() => setReload(n => n+1)}
-          className="rounded-lg bg-[#7C3AED] text-white px-4 py-2 text-xs">Refresh</button>
+          onChange={e => { if (e.target.value !== day) { setReport(null); setDay(e.target.value); } }} className="rounded-lg bg-[var(--wg-input-bg)] p-2 text-xs" />
+        <button type="button" disabled={loading} onClick={() => setReload(n => n+1)}
+          className="rounded-lg bg-[#7C3AED] text-white px-4 py-2 text-xs">{loading ? 'Refreshing...' : 'Refresh'}</button>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error}{report && ' Showing the last successful report.'}</p>}
       {!error && !report && <p role="status">Comparing published articles...</p>}
       {report && <>
         <p className="text-sm">{report.day} IST / {report.published} published / {report.history} earlier articles / {report.comparisons.toLocaleString()} pairs compared</p>
@@ -77,6 +82,7 @@ export default function DedupReport() {
         <Pairs title="Flagged published pairs (up to 10)" rows={report.flagged} />
         <Pairs title="Random sample of closest pairs by body or title (up to 10)" rows={report.samples} />
       </>}
+      {report && children}
     </section>
   );
 }
