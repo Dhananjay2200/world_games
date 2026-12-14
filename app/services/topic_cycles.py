@@ -75,6 +75,30 @@ def _ist_today_start_utc() -> datetime:
     return datetime(now_ist.year, now_ist.month, now_ist.day, tzinfo=IST).astimezone(timezone.utc).replace(tzinfo=None)
 
 
+def _map_article_to_topic_key(category: str, article_type: str, country: str) -> str:
+    cat = (category or "").strip().lower()
+    atype = (article_type or "").strip().upper()
+    ctry = (country or "").strip().lower()
+
+    for t in WORLD_GAME_TOPICS:
+        if cat == t["name"].lower():
+            return t["key"]
+
+    if "esport" in cat:
+        return "esports"
+    if "india" in cat or "india" in ctry:
+        return "indian_gaming"
+    if "release" in cat:
+        return "releases"
+    if "update" in cat or "patch" in cat:
+        return "updates"
+    if "guide" in cat or "tip" in cat:
+        return "guides_tips"
+    if atype == "NEWS":
+        return "game_news"
+    return "game_profiles"
+
+
 def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]:
     limit = max(1, int(daily_limit or 200))
     n_topics = len(WORLD_GAME_TOPICS)
@@ -83,20 +107,26 @@ def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]
     today_start_utc = _ist_today_start_utc()
 
     today_rows = (
-        db.query(GameArticle.category, func.count(GameArticle.id))
+        db.query(GameArticle.category, GameArticle.article_type, GameArticle.country, func.count(GameArticle.id))
         .filter(GameArticle.status == "PUBLISHED", GameArticle.published_at >= today_start_utc)
-        .group_by(GameArticle.category)
+        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.country)
         .all()
     )
-    today_map = {(cat or "").strip().lower(): int(cnt) for cat, cnt in today_rows}
+    today_map: Dict[str, int] = {}
+    for cat, atype, ctry, cnt in today_rows:
+        k = _map_article_to_topic_key(cat, atype, ctry)
+        today_map[k] = today_map.get(k, 0) + int(cnt)
 
     total_rows = (
-        db.query(GameArticle.category, func.count(GameArticle.id))
+        db.query(GameArticle.category, GameArticle.article_type, GameArticle.country, func.count(GameArticle.id))
         .filter(GameArticle.status == "PUBLISHED")
-        .group_by(GameArticle.category)
+        .group_by(GameArticle.category, GameArticle.article_type, GameArticle.country)
         .all()
     )
-    total_map = {(cat or "").strip().lower(): int(cnt) for cat, cnt in total_rows}
+    total_map: Dict[str, int] = {}
+    for cat, atype, ctry, cnt in total_rows:
+        k = _map_article_to_topic_key(cat, atype, ctry)
+        total_map[k] = total_map.get(k, 0) + int(cnt)
 
     all_today_published = sum(today_map.values())
     all_time_published = sum(total_map.values())
@@ -104,8 +134,8 @@ def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]
     topics_out: List[Dict[str, Any]] = []
     for idx, t in enumerate(WORLD_GAME_TOPICS):
         target_today = base_share + (1 if idx < remainder else 0)
-        written_today = today_map.get(t["name"].lower(), 0)
-        total_written = total_map.get(t["name"].lower(), 0)
+        written_today = today_map.get(t["key"], 0)
+        total_written = total_map.get(t["key"], 0)
         topics_out.append({
             "order": idx + 1,
             "key": t["key"],
