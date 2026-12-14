@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordBearer
 import jwt
 from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database.session import SessionLocal, get_db
@@ -114,9 +115,11 @@ def _clear_failed_attempts(ip: str) -> None:
 class LoginRequest(BaseModel):
     username: str
     password: str
+    code: str = ""
 
 
 class TokenResponse(BaseModel):
+    access_role: str = "Owner"
     access_token: str
     token: Optional[str] = None
     token_type: str = "bearer"
@@ -132,10 +135,49 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def require_admin(token: str = Depends(oauth2_scheme)):
+def team_password(settings, email):
+    try:
+        passwords = json.loads(settings.ADMIN_TEAM_PASSWORDS)
+    except (ValueError, TypeError):
+        return ""
+    value = passwords.get(email.lower()) if isinstance(passwords, dict) else None
+    if not isinstance(value, str) or not value.strip() or value.strip() == settings.ADMIN_PASSWORD.strip():
+        return ""
+    return value if list(passwords.values()).count(value) == 1 else ""
+
+
+def _member(db, username):
+    return db.execute(text("""
+        SELECT u.id, u.email, u.role, u.totp_enabled, u.totp_secret, l.revision
+        FROM admin_team_logins l JOIN admin_team_users u ON u.id=l.user_id
+        WHERE l.username=:username AND u.status='active' AND u.role IN ('Editor','Viewer')
+    """), {"username": username}).mappings().first()
+
+
+TEAM_READ = {"inventory", "preview", "list_admin_comments", "image_usage", "ga4_report", "dedup_report"}
+TEAM_EDIT = {"change_articles", "replace_image", "save_categories", "trigger_workflow",
+             "publish_single_article", "delete_article", "set_comment_visibility", "delete_admin_comment",
+             "list_source_requests", "create_source_request", "send_sources_by_email", "reject_source_request"}
+
+
+def require_admin(request: Request, token: str = Depends(oauth2_scheme)):
     settings = get_settings()
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        if payload.get("role") == "team" and payload.get("sub"):
+            from app.api.routes.admin_ops import _ensure_tables
+            _ensure_tables()
+            with SessionLocal() as db:
+                member = _member(db, payload["sub"])
+                if (not member or member["revision"] != payload.get("revision")
+                        or member["role"] != payload.get("access_role")
+                        or member["totp_enabled"] != payload.get("totp")
+                        or not team_password(settings, member["email"])):
+                    raise HTTPException(401, "Team access changed. Sign in again.")
+                endpoint = request.scope["endpoint"].__name__
+                if endpoint in TEAM_READ or (member["role"] == "Editor" and endpoint in TEAM_EDIT):
+                    return payload
+                raise HTTPException(403, "Your role does not allow this operation.")
         if payload.get("role") != "admin" or not payload.get("sub"):
             raise HTTPException(status_code=403, detail="Admin access required.")
         return payload
@@ -161,7 +203,7 @@ def get_lockout_status(request: Request):
 
 @router.post("/login", response_model=TokenResponse)
 def login(req: LoginRequest, request: Request):
-    settings = Settings()
+    settings = get_settings()
     client_ip = _get_client_ip(request)
 
     locked_remaining = _check_ip_lockout(client_ip)
@@ -185,21 +227,33 @@ def login(req: LoginRequest, request: Request):
             detail="Admin credentials (ADMIN_USERNAME and ADMIN_PASSWORD) must be configured in .env.",
         )
 
-    logger.info(f"Login attempt for user: '{username}'")
-
-    user_ok = secrets.compare_digest(username.lower(), expected_user.lower())
-    pwd_ok = secrets.compare_digest(password, expected_pwd)
-
-    if user_ok and pwd_ok:
+    claims = None
+    if username.lower() == expected_user.lower():
+        if secrets.compare_digest(password.encode(), expected_pwd.encode()):
+            claims = {"sub": expected_user, "role": "admin", "access_role": "Owner"}
+    elif username and req.password:
+        from app.api.routes.admin_ops import _ensure_tables, _verify_totp_code
+        _ensure_tables()
+        with SessionLocal() as db:
+            member = _member(db, username.lower())
+            expected = team_password(settings, member["email"]) if member else ""
+            if (expected and secrets.compare_digest(req.password.encode(), expected.encode())
+                    and (not member["totp_enabled"] or _verify_totp_code(member["totp_secret"], req.code))):
+                claims = {"sub": username.lower(), "role": "team", "access_role": member["role"],
+                          "revision": member["revision"], "totp": bool(member["totp_enabled"])}
+                db.execute(text("UPDATE admin_team_users SET last_active_at=CURRENT_TIMESTAMP WHERE id=:id"),
+                           {"id": member["id"]})
+                db.execute(text("""
+                    INSERT INTO admin_login_history (user_email, role, ip_address, method, success)
+                    VALUES (:email, :role, :ip, :method, TRUE)
+                """), {"email": member["email"], "role": member["role"], "ip": client_ip[:128],
+                       "method": "password + TOTP" if member["totp_enabled"] else "password"})
+                db.commit()
+    if claims:
         _clear_failed_attempts(client_ip)
-        token = create_access_token({"sub": username, "role": "admin"})
-        return {
-            "access_token": token,
-            "token": token,
-            "token_type": "bearer",
-            "username": username,
-            "status": "success",
-        }
+        token = create_access_token(claims)
+        return {"access_token": token, "token": token, "token_type": "bearer",
+                "username": claims["sub"], "access_role": claims["access_role"], "status": "success"}
 
     logger.warning(f"Failed login attempt for user: '{username}' (IP: {client_ip})")
     attempts_left, lockout_sec = _record_failed_attempt(client_ip)

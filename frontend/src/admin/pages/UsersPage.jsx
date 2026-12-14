@@ -6,6 +6,7 @@ export default function UsersPage({ token = '' }) {
   const [users, setUsers] = useState([]);
   const [history, setHistory] = useState([]);
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState('Editor');
   const [totpModal, setTotpModal] = useState(null);
@@ -47,16 +48,29 @@ export default function UsersPage({ token = '' }) {
     const res = await checkedFetch(apiUrl('/api/v1/admin-ops/users/invite'), {
       method: 'POST',
       headers,
-      body: JSON.stringify({ email: email.trim(), name: name.trim(), role }),
+      body: JSON.stringify({ username: username.trim(), email: email.trim(), name: name.trim(), role }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setEmail('');
       setName('');
+      setUsername('');
       setToast(`Added ${data.user?.email} (${role}).`);
       await loadUsers();
     } else {
       setToast(typeof data.detail === 'string' ? data.detail : 'Could not add member.');
+    }
+  };
+
+  const changeUsername = async user => {
+    const value = window.prompt('Assign a login username. Existing sessions will end.', user.username || '');
+    if (!value?.trim() || value.trim() === user.username) return;
+    const res = await checkedFetch(apiUrl('/api/v1/admin-ops/users/' + user.id + '/username'), {
+      method: 'PATCH', headers, body: JSON.stringify({ username: value.trim() }),
+    });
+    if (res.ok) {
+      setToast('Username saved.');
+      await loadUsers();
     }
   };
 
@@ -111,22 +125,23 @@ export default function UsersPage({ token = '' }) {
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold">Users & Access Control</h1>
-        <p className="text-xs text-[var(--wg-muted)]">Team records and authenticator enrollment. These records do not grant sign-in access or enforce a login challenge.</p>
+        <p className="text-xs text-[var(--wg-muted)]">Assign a unique username and email. Editors manage content. Viewers have read-only access. Only the owner manages users and settings.</p>
       </div>
 
       {toast && <div className="rounded-[10px] border border-[#7C3AED]/40 bg-[#7C3AED]/10 px-4 py-2.5 text-xs font-semibold">{toast}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form onSubmit={handleInvite} className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5 space-y-4 h-fit">
-          <h2 className="text-sm font-bold flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#7C3AED]" /> Add team record</h2>
+          <h2 className="text-sm font-bold flex items-center gap-2"><UserPlus className="w-4 h-4 text-[#7C3AED]" /> Add team member</h2>
+          <input type="text" required autoComplete="off" value={username} onChange={e => setUsername(e.target.value)} placeholder="Login username" maxLength={64} className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs" />
           <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name (optional)" className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
           <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="editor@worldgame.in" className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
           <select value={role} onChange={(e) => setRole(e.target.value)} className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none">
-            <option value="Owner">Owner</option>
             <option value="Editor">Editor</option>
             <option value="Viewer">Viewer</option>
           </select>
           <button type="submit" className="w-full h-10 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">Add member</button>
+          <p className="text-xs text-[var(--wg-muted)]">Set a separate password for each email in ADMIN_TEAM_PASSWORDS on the server and restart the backend. No email is sent.</p>
         </form>
 
         <div className="lg:col-span-2 space-y-6">
@@ -144,27 +159,32 @@ export default function UsersPage({ token = '' }) {
                 {users.map((u) => (
                   <tr key={u.id}>
                     <td className="py-3.5 px-4">
-                      <p className="font-semibold">{u.name}</p>
+                      <p className="font-semibold">{u.username || u.name}</p>
+                      {u.username && u.name !== u.username && <p>{u.name}</p>}
+                      {u.role !== 'Owner' && <>
+                        <button type="button" className="underline mr-2" onClick={() => changeUsername(u)}>{u.username ? 'Change username' : 'Assign username'}</button>
+                        {u.username && <span className={u.login_ready ? 'text-green-500' : 'text-amber-500'}>{u.login_ready ? 'Login enabled' : 'Check server password'}</span>}
+                      </>}
                       <p className="text-[11px] text-[var(--wg-muted)]">{u.email}</p>
                     </td>
                     <td className="py-3.5 px-4">
-                      <select value={u.role} onChange={(e) => handleRoleChange(u.id, e.target.value)} className="px-2 py-1 rounded border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)]">
-                        <option value="Owner">Owner</option>
+                      <select disabled={u.role === 'Owner'} value={u.role} onChange={(e) => handleRoleChange(u.id, e.target.value)} className="px-2 py-1 rounded border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)]">
+                        {u.role === 'Owner' && <option value="Owner">Owner</option>}
                         <option value="Editor">Editor</option>
                         <option value="Viewer">Viewer</option>
                       </select>
                     </td>
                     <td className="py-3.5 px-4">
-                      {u.totp_enabled ? (
+                      {u.role === 'Owner' ? 'Server login' : u.totp_enabled ? (
                         <span className="inline-flex items-center gap-1 text-[#A3E635] font-semibold"><ShieldCheck className="w-3.5 h-3.5" /> Active</span>
                       ) : (
                         <button type="button" onClick={() => openTotpSetup(u)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/15 text-amber-400 text-[11px] font-bold cursor-pointer">
-                          <KeyRound className="w-3 h-3" /> {u.totp_required ? 'Setup Required' : 'Enable TOTP'}
+                          <KeyRound className="w-3 h-3" /> Enable TOTP
                         </button>
                       )}
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <button type="button" onClick={() => removeUser(u.id)} className="p-1.5 rounded hover:bg-rose-500/10 text-rose-400 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button type="button" disabled={u.role === 'Owner'} onClick={() => removeUser(u.id)} className="p-1.5 rounded hover:bg-rose-500/10 text-rose-400 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                     </td>
                   </tr>
                 ))}

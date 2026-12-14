@@ -99,14 +99,14 @@ export async function getAuthLockoutStatus() {
   return requestJson('/api/v1/auth/lockout-status', { cache: 'no-store' });
 }
 
-export async function loginAdmin(username, password) {
+export async function loginAdmin(username, password, code = '') {
   const response = await fetch(apiUrl('/api/v1/auth/login'), {
     method: 'POST',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, code }),
   });
 
   if (response.ok) {

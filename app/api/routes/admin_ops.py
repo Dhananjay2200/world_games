@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import text
 
 from app.api.routes.auth import require_admin
@@ -81,6 +82,13 @@ def _ensure_tables() -> None:
                 status VARCHAR(32) NOT NULL DEFAULT 'active',
                 last_active_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS admin_team_logins (
+                user_id INTEGER PRIMARY KEY REFERENCES admin_team_users(id) ON DELETE CASCADE,
+                username VARCHAR(64) NOT NULL UNIQUE,
+                revision VARCHAR(32) NOT NULL
             )
         """))
         conn.execute(text(f"""
@@ -717,7 +725,41 @@ def test_smtp_connection(payload: Dict[str, Any], _admin: str = Depends(require_
         return {"ok": False, "message": "SMTP test failed. Check the mail server and credentials."}
 
 
-class InviteUserPayload(BaseModel):
+class UsernamePayload(BaseModel):
+    username: str
+
+
+def _assign_username(db, user_id, value):
+    username = value.strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{2,63}", username):
+        raise HTTPException(400, "Use 3-64 letters, digits, dots, underscores or hyphens. Start with a letter or digit.")
+    if username == get_settings().ADMIN_USERNAME.strip().lower():
+        raise HTTPException(409, "This username is reserved.")
+    try:
+        db.execute(text("""
+            INSERT INTO admin_team_logins (user_id, username, revision)
+            VALUES (:id, :username, :revision)
+            ON CONFLICT (user_id) DO UPDATE SET username = excluded.username, revision = excluded.revision
+        """), {"id": user_id, "username": username, "revision": uuid.uuid4().hex})
+    except IntegrityError:
+        raise HTTPException(409, "Username is already taken.")
+    db.execute(text("UPDATE admin_team_users SET status='active' WHERE id=:id"), {"id": user_id})
+    return username
+
+
+@router.patch("/users/{user_id}/username")
+def rename_user(user_id: int, payload: UsernamePayload, _admin: dict = Depends(require_admin)):
+    _ensure_tables()
+    with SessionLocal() as db:
+        if not db.execute(text("SELECT id FROM admin_team_users WHERE id=:id AND role IN ('Editor','Viewer')"),
+                          {"id": user_id}).first():
+            raise HTTPException(400, "Select an editor or viewer.")
+        username = _assign_username(db, user_id, payload.username)
+        db.commit()
+        return {"username": username}
+
+
+class InviteUserPayload(UsernamePayload):
     email: str
     name: str = ""
     role: str = "Editor"
@@ -738,14 +780,18 @@ def list_admin_users(_admin: str = Depends(require_admin)):
     try:
         _seed_initial_users(db)
         users = db.execute(text("""
-            SELECT id, name, email, role, totp_enabled, totp_required, status, last_active_at, created_at
-            FROM admin_team_users ORDER BY id ASC
+            SELECT u.id, u.name, u.email, u.role, u.totp_enabled, u.totp_required, u.status,
+                   u.last_active_at, u.created_at, l.username
+            FROM admin_team_users u LEFT JOIN admin_team_logins l ON l.user_id=u.id ORDER BY u.id ASC
         """)).mappings().all()
         history = db.execute(text("""
             SELECT id, user_email, role, ip_address, user_agent, method, success, created_at
             FROM admin_login_history ORDER BY id DESC LIMIT 50
         """)).mappings().all()
-        return {"users": [dict(u) for u in users], "login_history": [dict(h) for h in history]}
+        from app.api.routes.auth import team_password
+        settings = get_settings()
+        members = [dict(u, login_ready=bool(u["username"] and team_password(settings, u["email"]))) for u in users]
+        return {"users": members, "login_history": [dict(h) for h in history]}
     finally:
         db.close()
 
@@ -754,15 +800,18 @@ def list_admin_users(_admin: str = Depends(require_admin)):
 def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: dict = Depends(require_admin)):
     _ensure_tables()
     email = payload.email.strip().lower()
-    if "@" not in email:
+    if len(email) > 255 or not re.fullmatch(r"[^@\s]+@[^@\s]+[.][^@\s]+", email):
         raise HTTPException(status_code=400, detail="Valid email is required")
-    role = payload.role if payload.role in ("Owner", "Editor", "Viewer") else "Editor"
-    name = payload.name.strip() or email.split("@")[0]
+    if payload.role not in ("Editor", "Viewer"):
+        raise HTTPException(400, "Choose Editor or Viewer.")
+    role = payload.role
+    name = payload.name.strip() or payload.username.strip()
     totp_required = role in ("Owner", "Editor")
     secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
     db = SessionLocal()
     try:
-        if db.execute(text("SELECT id FROM admin_team_users WHERE email = :e"), {"e": email}).first():
+        _seed_initial_users(db)
+        if db.execute(text("SELECT id FROM admin_team_users WHERE LOWER(email) = :e"), {"e": email}).first():
             raise HTTPException(status_code=409, detail="User already exists")
         row = db.execute(
             text("""
@@ -772,6 +821,7 @@ def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: 
             """),
             {"name": name, "email": email, "role": role, "treq": totp_required, "secret": secret},
         ).mappings().first()
+        username = _assign_username(db, row["id"], payload.username)
         db.execute(
             text("""
                 INSERT INTO admin_login_history (user_email, role, ip_address, user_agent, method, success)
@@ -780,7 +830,7 @@ def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: 
             {"email": email, "role": role, "ip": request.client.host if request.client else "", "ua": f"Invited by {admin_user['sub']}"},
         )
         db.commit()
-        return {"user": dict(row)}
+        return {"user": dict(row, username=username, status="active")}
     finally:
         db.close()
 
@@ -788,14 +838,16 @@ def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: 
 @router.patch("/users/{user_id}/role")
 def update_user_role(user_id: int, payload: UpdateRolePayload, _admin: str = Depends(require_admin)):
     _ensure_tables()
-    role = payload.role if payload.role in ("Owner", "Editor", "Viewer") else "Editor"
+    if payload.role not in ("Editor", "Viewer"):
+        raise HTTPException(400, "Choose Editor or Viewer.")
+    role = payload.role
     totp_required = role in ("Owner", "Editor")
     db = SessionLocal()
     try:
         row = db.execute(
             text("""
                 UPDATE admin_team_users SET role = :role, totp_required = :treq
-                WHERE id = :id
+                WHERE id = :id AND role != 'Owner'
                 RETURNING id, name, email, role, totp_enabled, totp_required, status, last_active_at
             """),
             {"id": user_id, "role": role, "treq": totp_required},
@@ -859,7 +911,8 @@ def delete_admin_user(user_id: int, _admin: str = Depends(require_admin)):
     _ensure_tables()
     db = SessionLocal()
     try:
-        result = db.execute(text("DELETE FROM admin_team_users WHERE id = :id"), {"id": user_id})
+        db.execute(text("DELETE FROM admin_team_logins WHERE user_id=:id"), {"id": user_id})
+        result = db.execute(text("DELETE FROM admin_team_users WHERE id = :id AND role != 'Owner'"), {"id": user_id})
         if not result.rowcount:
             raise HTTPException(404, "User not found")
         db.commit()

@@ -37,6 +37,7 @@ export const ADMIN_NAV_ITEMS = [
 ];
 
 export default function AdminShell({
+  accessRole,
   activeTab,
   onSelectTab,
   adminTheme = 'dark',
@@ -52,6 +53,11 @@ export default function AdminShell({
   onSelectArticle,
   children,
 }) {
+  const nav = useMemo(() => ADMIN_NAV_ITEMS.filter(({ id }) => {
+    if (accessRole === 'Owner') return true;
+    if (['settings', 'users', 'pipeline'].includes(id)) return false;
+    return accessRole === 'Editor' || ['dashboard', 'articles', 'media', 'analytics'].includes(id);
+  }), [accessRole]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -99,11 +105,11 @@ export default function AdminShell({
   const cmdResults = useMemo(() => {
     const q = cmdQuery.trim().toLowerCase();
     return {
-      pages: ADMIN_NAV_ITEMS.filter((n) => !q || n.label.toLowerCase().includes(q)),
+      pages: nav.filter((n) => !q || n.label.toLowerCase().includes(q)),
       articles: articles.filter((a) => !q || `${a.title} ${a.slug} ${a.article_code || ''}`.toLowerCase().includes(q)).slice(0, 6),
       categories: categories.filter((c) => !q || c.toLowerCase().includes(q)).slice(0, 4),
     };
-  }, [cmdQuery, articles, categories]);
+  }, [cmdQuery, articles, categories, nav]);
 
   const unreadAlerts = alerts.filter((a) => !a.ack).length;
   const isLight = adminTheme === 'light';
@@ -155,7 +161,7 @@ export default function AdminShell({
         </div>
 
         <nav aria-label="Admin navigation" className="flex-1 overflow-y-auto p-3 space-y-1">
-          {ADMIN_NAV_ITEMS.map((item) => {
+          {nav.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (

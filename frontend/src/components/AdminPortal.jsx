@@ -43,6 +43,8 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     return '';
   });
   const [username, setUsername] = useState('');
+  const [code, setCode] = useState('');
+  const [accessRole, setAccessRole] = useState(() => localStorage.getItem('worldgames_admin_role') || 'Owner');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [lockSeconds, setLockSeconds] = useState(0);
@@ -73,6 +75,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     generation.current++;
     localStorage.removeItem('worldgames_admin_token');
     localStorage.removeItem('worldgames_admin_login_at');
+    localStorage.removeItem('worldgames_admin_role');
     setToken('');
     setLoading(false);
     setArticles([]);
@@ -194,10 +197,14 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     if (lockSeconds > 0) return;
     setAuthError('');
     try {
-      const res = await loginAdmin(username.trim(), password);
+      const res = await loginAdmin(username.trim(), password, code.trim());
       if (res?.token) {
         localStorage.setItem('worldgames_admin_token', res.token);
         localStorage.setItem('worldgames_admin_login_at', String(Date.now()));
+        localStorage.setItem('worldgames_admin_role', res.access_role);
+        setAccessRole(res.access_role);
+        setPassword('');
+        setCode('');
         setToken(res.token);
       }
     } catch (err) {
@@ -258,7 +265,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
               value={username}
               disabled={lockSeconds > 0}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Admin username"
+              placeholder="Assigned username" autoComplete="username"
               className="h-11 w-full rounded-[12px] border border-[#E6E8F0]/15 bg-[#0B0E17] px-3.5 text-sm outline-none"
               required
             />
@@ -267,10 +274,14 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
               value={password}
               disabled={lockSeconds > 0}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Admin password"
+              placeholder="Password" autoComplete="current-password"
               className="h-11 w-full rounded-[12px] border border-[#E6E8F0]/15 bg-[#0B0E17] px-3.5 text-sm outline-none"
               required
             />
+            <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              placeholder="Authenticator code (if enabled)" value={code}
+              onChange={e => setCode(e.target.value)}
+              className="h-11 w-full rounded-[12px] border border-[#E6E8F0]/15 bg-[#0B0E17] px-3.5 text-sm outline-none" />
             <button
               type="submit"
               disabled={lockSeconds > 0}
@@ -295,6 +306,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   return (
     <>
       <AdminShell
+        accessRole={accessRole}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         adminTheme={adminTheme}

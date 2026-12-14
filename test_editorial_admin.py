@@ -132,6 +132,62 @@ class EditorialTests(TestCase):
         self.client.headers.pop("Authorization")
         self.assertEqual(self.client.get(url).status_code, 401)
 
+    def test_owner_managed_sign_in(self):
+        from app.api.routes import auth
+        import json
+        from secrets import token_urlsafe
+        owner, password = token_urlsafe(), token_urlsafe()
+        config = auth.get_settings().model_copy(update={
+            "ADMIN_USERNAME": "boss", "ADMIN_PASSWORD": owner,
+            "ADMIN_TEAM_PASSWORDS": json.dumps({"member@example.org": password})})
+        self.enterContext(patch.object(auth, "SessionLocal", self.session))
+        self.enterContext(patch.object(auth, "Settings", return_value=config))
+        self.enterContext(patch.object(auth, "get_settings", return_value=config))
+        self.enterContext(patch.object(admin_ops, "get_settings", return_value=config))
+        self.enterContext(patch.object(auth, "_mem_lockouts", {}))
+
+        def login(username, pwd, code=""):
+            return self.client.post("/api/v1/auth/login", json=dict(username=username, password=pwd, code=code))
+
+        def headers(result):
+            self.assertEqual(result.status_code, 200)
+            return {"Authorization": "Bearer " + result.json()["token"]}
+
+        self.client.headers.update(headers(login("boss", owner)))
+        users = self.root + "users"
+        invite = users + "/invite"
+        data = dict(username="author", email="member@example.org", role="Editor")
+        self.assertEqual(self.client.post(invite, json=dict(data, username="BOSS")).status_code, 409)
+        response = self.client.post(invite, json=data)
+        self.assertEqual(response.status_code, 200)
+        member = users + "/" + str(response.json()["user"]["id"])
+        self.assertEqual(self.client.post(invite, json=dict(data, username="Author", email="x@example.org")).status_code, 409)
+        self.assertEqual(login("author", owner).status_code, 401)
+        self.assertEqual(login("boss", password).status_code, 401)
+        editor = headers(login("Author", password))
+        self.assertEqual(self.client.get(self.url, headers=editor).status_code, 200)
+        self.assertEqual(self.client.get(users, headers=editor).status_code, 403)
+        self.assertEqual(self.client.get(self.root+"settings", headers=editor).status_code, 403)
+        self.assertEqual(self.client.delete(member, headers=editor).status_code, 403)
+        self.assertEqual(self.client.patch(member+"/username", json={"username":"writer"}).status_code, 200)
+        self.assertEqual(self.client.get(self.url, headers=editor).status_code, 401)
+        self.assertEqual(login("author", password).status_code, 401)
+        editor = headers(login("writer", password))
+        self.assertEqual(self.client.patch(member+"/role", json={"role":"Viewer"}).status_code, 200)
+        self.assertEqual(self.client.get(self.url, headers=editor).status_code, 401)
+        viewer = headers(login("writer", password))
+        self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 200)
+        self.assertEqual(self.client.put(self.root+"categories", json=[], headers=viewer).status_code, 403)
+        self.assertNotIn(password, self.client.get(users).text)
+        setup = self.client.post(member+"/totp/setup").json()
+        code = admin_ops._generate_totp_code(setup["secret"])
+        self.assertEqual(self.client.post(member+"/totp/verify", json={"code":code}).status_code, 200)
+        self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 401)
+        self.assertEqual(login("writer", password).status_code, 401)
+        viewer = headers(login("writer", password, code))
+        self.assertEqual(self.client.delete(member).status_code, 200)
+        self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 401)
+
     def test_inventory_and_preview(self):
         result = self.client.get(self.url).json()
         self.assertEqual([a["status"] for a in result["articles"]], ["IN_REVIEW", "IN_REVIEW", "READY", "DRAFT"])
@@ -195,7 +251,8 @@ class EditorialTests(TestCase):
     def test_team(self):
         url = self.root + "users"
         self.assertTrue(self.client.get(url).json()["users"])
-        res = self.client.post(url + "/invite", json={"email":"test@example.org"})
+        self.assertEqual(self.client.post(url + "/invite", json={"email":"test@example.org"}).status_code, 422)
+        res = self.client.post(url + "/invite", json={"email":"test@example.org", "username":"testeditor"})
         record = url + "/" + str(res.json()["user"]["id"])
         self.assertEqual(self.client.patch(record+"/role", json={"role":"Viewer"}).status_code, 200)
         setup = self.client.post(record + "/totp/setup").json()
