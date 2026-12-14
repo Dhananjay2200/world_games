@@ -13,6 +13,8 @@ import hmac
 import json
 import os
 import re
+import ssl
+from urllib.parse import unquote, urlsplit
 import secrets
 import smtplib
 import struct
@@ -28,7 +30,7 @@ from sqlalchemy import text
 
 from app.api.routes.auth import require_admin
 from app.config import get_settings
-from app.database.models import AutomationState, GameArticle
+from app.database.models import ArticleResearch, AutomationState, GameArticle
 from app.database.session import SessionLocal, engine
 
 router = APIRouter(prefix="/admin-ops", tags=["Admin Operations"])
@@ -41,9 +43,10 @@ def _ensure_tables() -> None:
     if _TABLES_READY:
         return
     with engine.begin() as conn:
-        conn.execute(text("""
+        identity = "INTEGER" if conn.dialect.name == "sqlite" else "SERIAL"
+        conn.execute(text(f"""
             CREATE TABLE IF NOT EXISTS admin_source_requests (
-                id SERIAL PRIMARY KEY,
+                id {identity} PRIMARY KEY,
                 requester_name VARCHAR(160) DEFAULT '',
                 requester_email VARCHAR(255) DEFAULT '',
                 article_id INTEGER NULL,
@@ -187,7 +190,7 @@ def _integration_status() -> List[Dict[str, Any]]:
         ("APITube News", getattr(s, "API_TUBE_KEY", "") or os.getenv("API_TUBE_KEY", "")),
         ("Unsplash Media", getattr(s, "UNSPLASH_ACCESS_KEY", "") or os.getenv("UNSPLASH_ACCESS_KEY", "")),
         ("Pexels Media", getattr(s, "PEXELS_API_KEY", "") or os.getenv("PEXELS_API_KEY", "")),
-        ("SMTP Mailer", os.getenv("SMTP_HOST", "")),
+        ("SMTP Mailer", s.SMTP_HOST),
     ]
     return [
         {"name": name, "configured": bool((val or "").strip()), "masked": _mask_secret(val)}
@@ -257,8 +260,36 @@ class RejectRequestPayload(BaseModel):
     reason: str
 
 
+def _article_ref(value):
+    value = (value or "").strip()
+    match = re.fullmatch(r"WG-(?:\d{6}-)?(\d{1,10})", value, re.I)
+    if match:
+        return int(match[1]), None
+    try:
+        parsed = urlsplit(value)
+        if parsed.hostname and parsed.hostname not in {"worldgame.in", "www.worldgame.in", urlsplit(get_settings().SITE_URL).hostname}:
+            return None, None
+        slug = unquote(parsed.path.strip("/").removeprefix("article/"))
+        return None, slug if slug and "/" not in slug else None
+    except ValueError:
+        return None, None
+
+
+def _lookup_article(db, value, article_id=None):
+    code, slug = _article_ref(value)
+    if article_id or code:
+        return db.get(GameArticle, article_id or code)
+    if slug:
+        return db.query(GameArticle).filter_by(slug=slug).first()
+
+
+def _valid_address(address):
+    return len(address) <= 255 and re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", address)
+
+
 @router.get("/source-requests")
-def list_source_requests(_admin: str = Depends(require_admin)):
+def list_source_requests(response: Response, _admin: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
     _ensure_tables()
     db = SessionLocal()
     try:
@@ -270,28 +301,22 @@ def list_source_requests(_admin: str = Depends(require_admin)):
             ORDER BY id DESC
         """)).mappings().all()
 
+        refs = [(r["article_id"], None) if r["article_id"] else _article_ref(r["url"]) for r in rows]
+        articles = db.query(GameArticle.id, GameArticle.slug, GameArticle.title, ArticleResearch.citations).outerjoin(
+            ArticleResearch, ArticleResearch.article_id == GameArticle.id
+        ).filter(GameArticle.id.in_({i for i, _ in refs if i}) |
+                 GameArticle.slug.in_({slug for _, slug in refs if slug})).all() if refs else []
+        by_id = {a.id: a for a in articles}
+        by_slug = {a.slug: a for a in articles}
         results = []
-        for r in rows:
+        for r, (article_id, slug) in zip(rows, refs):
             item = dict(r)
-            article_sources: List[Dict[str, str]] = []
-            art = None
-            if item.get("article_id"):
-                art = db.query(GameArticle).filter(GameArticle.id == item["article_id"]).first()
-            elif item.get("url"):
-                slug_part = item["url"].rstrip("/").split("/")[-1]
-                if slug_part:
-                    art = db.query(GameArticle).filter(GameArticle.slug == slug_part).first()
+            art = by_id.get(article_id) or by_slug.get(slug)
+            item["stored_sources"] = []
             if art:
-                item["article_id"] = art.id
-                item["article_title"] = item["article_title"] or art.title
-                item["article_slug"] = art.slug
-                if getattr(art, "category", None):
-                    article_sources.append({"label": "Category", "value": art.category})
-                if getattr(art, "region", None):
-                    article_sources.append({"label": "Region", "value": art.region})
-                if getattr(art, "primary_image_url", None):
-                    article_sources.append({"label": "Media URL", "value": art.primary_image_url})
-            item["stored_sources"] = article_sources
+                item.update(article_id=art.id, article_title=art.title, article_slug=art.slug)
+                item["stored_sources"] = [{"label": f"Research link {n}", "value": url}
+                                          for n, url in enumerate(json.loads(art.citations or "[]"), 1)]
             results.append(item)
         return {"requests": results}
     finally:
@@ -319,17 +344,13 @@ def create_public_source_request(payload: PublicSourceRequestCreate, request: Re
     _PUBLIC_SR_BUCKETS[ip] = bucket
 
     code_or_url = payload.article_code_or_url.strip()
-    if not code_or_url or not payload.requester_name.strip() or "@" not in payload.requester_email:
+    if not code_or_url or not payload.requester_name.strip() or not _valid_address(payload.requester_email.strip()):
         raise HTTPException(status_code=400, detail="Please enter an article code/URL, your name, and a valid email.")
 
     _ensure_tables()
     db = SessionLocal()
     try:
-        art = None
-        if "/article/" in code_or_url:
-            slug_part = code_or_url.split("/article/")[-1].split("?")[0].strip("/")
-            if slug_part:
-                art = db.query(GameArticle).filter(GameArticle.slug == slug_part).first()
+        art = _lookup_article(db, code_or_url)
         db.execute(
             text("""
                 INSERT INTO admin_source_requests
@@ -357,11 +378,14 @@ def create_source_request(payload: SourceRequestCreate, _admin: str = Depends(re
     _ensure_tables()
     db = SessionLocal()
     try:
-        art_title = payload.article_title.strip()
-        if payload.article_id and not art_title:
-            art = db.query(GameArticle).filter(GameArticle.id == payload.article_id).first()
-            if art:
-                art_title = art.title
+        if not payload.article_id and not (payload.url.strip() or payload.article_title.strip() or payload.notes.strip()):
+            raise HTTPException(400, "Select an article or provide a URL or request details.")
+        if payload.requester_email.strip() and not _valid_address(payload.requester_email.strip()):
+            raise HTTPException(400, "Enter a valid email address.")
+        art = _lookup_article(db, payload.url, payload.article_id)
+        if payload.article_id and not art:
+            raise HTTPException(404, "Article not found.")
+        art_title = art.title if art else payload.article_title.strip()
         row = db.execute(
             text("""
                 INSERT INTO admin_source_requests
@@ -373,7 +397,7 @@ def create_source_request(payload: SourceRequestCreate, _admin: str = Depends(re
             {
                 "name": payload.requester_name.strip(),
                 "email": payload.requester_email.strip(),
-                "aid": payload.article_id,
+                "aid": art.id if art else None,
                 "atitle": art_title,
                 "url": payload.url.strip(),
                 "jur": payload.jurisdiction_or_region.strip() or "Global",
@@ -387,47 +411,56 @@ def create_source_request(payload: SourceRequestCreate, _admin: str = Depends(re
 
 
 def _send_smtp_mail(to_email: str, subject: str, body: str) -> Dict[str, Any]:
-    host = (os.getenv("SMTP_HOST", "") or "").strip()
+    cfg = get_settings()
+    host = cfg.SMTP_HOST.strip()
     if not host:
-        return {"emailed": False, "note": "SMTP not configured; response recorded in audit log."}
+        return {"emailed": False, "note": "SMTP is not configured."}
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = os.getenv("SMTP_FROM_EMAIL", "") or os.getenv("SMTP_USERNAME", "") or "noreply@worldgame.in"
+    msg["From"] = cfg.SMTP_FROM_EMAIL or cfg.SMTP_USERNAME or "noreply@worldgame.in"
     msg["To"] = to_email
     msg.set_content(body)
-    port = int(os.getenv("SMTP_PORT", "587") or 587)
-    with smtplib.SMTP(host, port, timeout=15) as server:
-        if os.getenv("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes"):
-            server.starttls()
-        if os.getenv("SMTP_USERNAME", "") and os.getenv("SMTP_PASSWORD", ""):
-            server.login(os.getenv("SMTP_USERNAME", ""), os.getenv("SMTP_PASSWORD", ""))
-        server.send_message(msg)
+    context = ssl.create_default_context()
+    smtp = smtplib.SMTP_SSL if cfg.SMTP_PORT == 465 else smtplib.SMTP
+    options = {"context": context} if cfg.SMTP_PORT == 465 else {}
+    with smtp(host, cfg.SMTP_PORT, timeout=15, **options) as server:
+        if cfg.SMTP_USE_TLS and cfg.SMTP_PORT != 465:
+            server.starttls(context=context)
+        if cfg.SMTP_USERNAME:
+            server.login(cfg.SMTP_USERNAME, cfg.SMTP_PASSWORD)
+        if server.send_message(msg):
+            raise HTTPException(502, "SMTP rejected the recipient.")
     return {"emailed": True, "note": f"Sources emailed to {to_email}."}
 
 
 @router.post("/source-requests/{req_id}/send-email")
-def send_sources_by_email(req_id: int, payload: SendSourcesPayload, admin_user: str = Depends(require_admin)):
+def send_sources_by_email(req_id: int, payload: SendSourcesPayload, admin_user: dict = Depends(require_admin)):
     _ensure_tables()
     db = SessionLocal()
     try:
-        row = db.execute(text("SELECT * FROM admin_source_requests WHERE id = :id"), {"id": req_id}).mappings().first()
+        lock = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
+        row = db.execute(text("SELECT * FROM admin_source_requests WHERE id = :id" + lock), {"id": req_id}).mappings().first()
         if not row:
-            raise HTTPException(status_code=404, detail="Source request not found")
-        to_email = (payload.recipient_email or row.get("requester_email") or "").strip()
+            raise HTTPException(404, "Source request not found")
+        if row["status"] != "pending":
+            raise HTTPException(409, "This request was already handled.")
+        to_email = (payload.recipient_email if payload.recipient_email is not None else row["requester_email"] or "").strip()
         subject = (payload.subject or f"Sources for: {row.get('article_title') or 'Article'}").strip()
-        mail_status = {"emailed": False, "note": "Response recorded."}
-        if to_email:
-            try:
-                mail_status = _send_smtp_mail(to_email, subject, payload.body)
-            except Exception as exc:
-                mail_status = {"emailed": False, "note": f"Saved in log (SMTP error: {exc})"}
+        if not _valid_address(to_email) or not payload.body.strip() or not subject or re.search(r"[\r\n]", subject):
+            raise HTTPException(400, "Enter a valid recipient, subject and message.")
+        try:
+            mail_status = _send_smtp_mail(to_email, subject, payload.body)
+        except (OSError, ValueError, smtplib.SMTPException):
+            raise HTTPException(502, "Email failed. Check SMTP configuration. The request remains pending.")
+        if not mail_status["emailed"]:
+            raise HTTPException(503, mail_status["note"])
         db.execute(
             text("""
                 UPDATE admin_source_requests
                 SET status = 'sent', sent_email_body = :body, handled_by = :admin, updated_at = CURRENT_TIMESTAMP
                 WHERE id = :id
             """),
-            {"id": req_id, "body": payload.body, "admin": admin_user},
+            {"id": req_id, "body": payload.body, "admin": admin_user["sub"][:160]},
         )
         db.commit()
         return {"status": "sent", **mail_status}
@@ -436,7 +469,7 @@ def send_sources_by_email(req_id: int, payload: SendSourcesPayload, admin_user: 
 
 
 @router.post("/source-requests/{req_id}/reject")
-def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user: str = Depends(require_admin)):
+def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user: dict = Depends(require_admin)):
     _ensure_tables()
     if not payload.reason.strip():
         raise HTTPException(status_code=400, detail="Rejection reason is required")
@@ -446,12 +479,14 @@ def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user
             text("""
                 UPDATE admin_source_requests
                 SET status = 'rejected', rejection_reason = :reason, handled_by = :admin, updated_at = CURRENT_TIMESTAMP
-                WHERE id = :id
+                WHERE id = :id AND status = 'pending'
                 RETURNING id
             """),
-            {"id": req_id, "reason": payload.reason.strip(), "admin": admin_user},
+            {"id": req_id, "reason": payload.reason.strip(), "admin": admin_user["sub"][:160]},
         ).first()
         if not res:
+            if db.execute(text("SELECT id FROM admin_source_requests WHERE id=:id"), {"id": req_id}).first():
+                raise HTTPException(409, "This request was already handled.")
             raise HTTPException(status_code=404, detail="Source request not found")
         db.commit()
         return {"status": "rejected"}
@@ -638,10 +673,11 @@ def save_admin_settings(payload: Dict[str, Any], _admin: str = Depends(require_a
 
 @router.post("/settings/smtp-test")
 def test_smtp_connection(payload: Dict[str, Any], _admin: str = Depends(require_admin)):
-    host = (os.getenv("SMTP_HOST", "") or "").strip()
+    cfg = get_settings()
+    host = cfg.SMTP_HOST.strip()
     if not host:
         return {"ok": False, "message": "SMTP_HOST is not configured in .env"}
-    recipient = (payload.get("email") or os.getenv("SMTP_FROM_EMAIL", "") or os.getenv("SMTP_USERNAME", "")).strip()
+    recipient = (payload.get("email") or cfg.SMTP_FROM_EMAIL or cfg.SMTP_USERNAME).strip()
     try:
         res = _send_smtp_mail(recipient, "World Game — SMTP Test", "SMTP connection test succeeded.")
         return {"ok": res["emailed"], "message": res["note"]}
@@ -683,7 +719,7 @@ def list_admin_users(_admin: str = Depends(require_admin)):
 
 
 @router.post("/users/invite")
-def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: str = Depends(require_admin)):
+def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: dict = Depends(require_admin)):
     _ensure_tables()
     email = payload.email.strip().lower()
     if "@" not in email:

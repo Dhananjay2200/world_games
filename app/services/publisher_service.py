@@ -6,10 +6,11 @@ handles multi-criteria combinatorial filtering, and serves sub-millisecond cache
 
 from datetime import datetime, date
 import json
+from urllib.parse import urlsplit
 from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session, defer
 from sqlalchemy import desc, func
-from app.database.models import GameTopic, GameArticle, QualityEvaluation, AutomationState
+from app.database.models import ArticleResearch, GameTopic, GameArticle, QualityEvaluation, AutomationState
 from app.services.cache_service import cache_service
 from app.utils.logging import logger
 from app.services.image_identity import reserve_image
@@ -63,6 +64,7 @@ class PublisherService:
         image_data: Dict,
         eval_data: Dict,
         article_type: str = "PLAYBOOK",
+        citations: Optional[List[str]] = None,
     ) -> GameArticle:
         """
         Saves article to database.
@@ -127,6 +129,19 @@ class PublisherService:
         )
         self.db.add(article)
         self.db.flush()
+
+        urls = []
+        for url in citations or []:
+            if not isinstance(url, str) or any(c.isspace() for c in url):
+                continue
+            try:
+                link = urlsplit(url)
+                if link.scheme in ("http", "https") and link.hostname and not link.username and url not in urls:
+                    urls.append(url)
+            except ValueError:
+                continue
+        if urls:
+            self.db.add(ArticleResearch(article_id=article.id, citations=json.dumps(urls)))
 
         # 4. Record Evaluation Log
         evaluation = QualityEvaluation(

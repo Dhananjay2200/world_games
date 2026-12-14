@@ -199,7 +199,7 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
 
   const faqList = useMemo(() => (Array.isArray(article?.faq) ? article.faq : []), [article?.faq]);
   const isAiImage = Boolean(article?.ai_image || article?.aiImage);
-  const articleCode = article?.article_code || article?.articleCode || null;
+  const articleCode = article?.article_code || article?.articleCode || (article?.id ? `WG-${article.id}` : null);
 
   if (!article) return null;
 

@@ -69,6 +69,12 @@ class GameArticle(Base):
     )
 
 
+class ArticleResearch(Base):
+    __tablename__ = "article_research"
+    article_id = Column(Integer, ForeignKey("game_articles.id", ondelete="CASCADE"), primary_key=True)
+    citations = Column(Text, nullable=False)
+
+
 class QualityEvaluation(Base):
     """Quality Evaluation logs across the 11-dimension scoring gate."""
     __tablename__ = "quality_evaluations"

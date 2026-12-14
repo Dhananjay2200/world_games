@@ -136,6 +136,8 @@ def require_admin(token: str = Depends(oauth2_scheme)):
     settings = get_settings()
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        if payload.get("role") != "admin" or not payload.get("sub"):
+            raise HTTPException(status_code=403, detail="Admin access required.")
         return payload
     except jwt.PyJWTError:
         raise HTTPException(

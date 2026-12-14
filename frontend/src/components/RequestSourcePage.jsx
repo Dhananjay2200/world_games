@@ -72,7 +72,7 @@ export default function RequestSourcePage({ onBack }) {
             <input
               type="text"
               required
-              placeholder="e.g. WG-261210-0042 or https://worldgame.in/article/..."
+              placeholder="e.g. WG-42 or https://worldgame.in/article/..."
               value={articleCodeOrUrl}
               onChange={(e) => setArticleCodeOrUrl(e.target.value)}
               className="w-full h-11 px-3.5 rounded-[10px] bg-[var(--wg-input-bg)] border border-[var(--wg-border)] text-[var(--wg-text)]"

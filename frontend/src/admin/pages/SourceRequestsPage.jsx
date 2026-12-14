@@ -10,6 +10,7 @@ const STATUS_STYLE = {
 
 export default function SourceRequestsPage({ token = '', articles = [] }) {
   const [requests, setRequests] = useState([]);
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null);
   const [emailTo, setEmailTo] = useState('');
@@ -29,12 +30,17 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
 
   const loadRequests = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
-      const res = await fetch(apiUrl('/api/v1/admin-ops/source-requests'), { headers });
-      if (res.ok) {
-        const data = await res.json();
-        setRequests(data.requests || []);
-      }
+      const res = await fetch(apiUrl('/api/v1/admin-ops/source-requests'), { headers, cache: 'no-store' });
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (!Array.isArray(data.requests)) throw new Error();
+      setRequests(data.requests);
+      setSelected(current => current ? data.requests.find(r => r.id === current.id) || null : null);
+    } catch {
+      setSelected(null);
+      setLoadError('Could not load the inbox. Check your login and refresh.');
     } finally {
       setLoading(false);
     }
@@ -47,16 +53,17 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
   const openRequest = (req) => {
     setSelected(req);
     setEmailTo(req.requester_email || '');
-    setEmailSubject(`Verified Sources: ${req.article_title || 'World Game Article'}`);
+    setEmailSubject(`Research sources: ${req.article_title || 'World Game Article'}`);
     const srcLines = (req.stored_sources || []).map((s) => `- ${s.label}: ${s.value}`).join('\n');
     setEmailBody(
-      `Hello ${req.requester_name || 'Reader'},\n\nThank you for contacting World Game. Below are the stored sources for "${req.article_title || req.url || 'the requested article'}":\n\n${srcLines || '- Primary editorial research record on file in World Game Archive'}\n\nRegards,\nWorld Game Editorial Team`
+      srcLines ? `Hello ${req.requester_name || 'Reader'},\n\nThank you for contacting World Game. Below are the research links for "${req.article_title || req.url || 'the requested article'}":\n\n${srcLines}\n\nRegards,\nWorld Game Editorial Team` : ''
     );
     setRejectReason(req.rejection_reason || '');
   };
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    setToast('');
     setBusy(true);
     try {
       const res = await fetch(apiUrl('/api/v1/admin-ops/source-requests'), {
@@ -78,7 +85,12 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
         setNotes('');
         setToast('Source request added to inbox.');
         await loadRequests();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setToast(typeof data.detail === 'string' ? data.detail : 'Could not update the request.');
       }
+    } catch {
+      setToast('Connection lost. Refresh the inbox before retrying.');
     } finally {
       setBusy(false);
     }
@@ -86,6 +98,7 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
 
   const handleSendEmail = async () => {
     if (!selected) return;
+    setToast('');
     setBusy(true);
     try {
       const res = await fetch(apiUrl(`/api/v1/admin-ops/source-requests/${selected.id}/send-email`), {
@@ -99,8 +112,10 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
         setSelected(null);
         await loadRequests();
       } else {
-        setToast(data.detail || 'Could not send email.');
+        setToast(typeof data.detail === 'string' ? data.detail : 'Could not send email.');
       }
+    } catch {
+      setToast('Connection lost. Refresh the inbox before retrying.');
     } finally {
       setBusy(false);
     }
@@ -111,6 +126,7 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
       setToast('Please enter a rejection reason.');
       return;
     }
+    setToast('');
     setBusy(true);
     try {
       const res = await fetch(apiUrl(`/api/v1/admin-ops/source-requests/${selected.id}/reject`), {
@@ -122,7 +138,12 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
         setToast('Request rejected with reason.');
         setSelected(null);
         await loadRequests();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setToast(typeof data.detail === 'string' ? data.detail : 'Could not update the request.');
       }
+    } catch {
+      setToast('Connection lost. Refresh the inbox before retrying.');
     } finally {
       setBusy(false);
     }
@@ -133,9 +154,9 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold">Source Requests Inbox</h1>
-          <p className="text-xs text-[var(--wg-muted)]">Inspect article citations, send sources by email (Owner/Editor), or reject with reason.</p>
+          <p className="text-xs text-[var(--wg-muted)]">Review research links, email a response, or reject a request with a reason.</p>
         </div>
-        <button type="button" onClick={loadRequests} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-semibold cursor-pointer">
+        <button type="button" disabled={loading || busy} onClick={loadRequests} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-xs font-semibold cursor-pointer">
           <RefreshCw className="w-3.5 h-3.5" /> Refresh
         </button>
       </div>
@@ -164,6 +185,8 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
           <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] overflow-hidden">
             {loading ? (
               <p className="p-6 text-xs text-[var(--wg-muted)]">Loading source requests...</p>
+            ) : loadError ? (
+              <p role="alert" className="p-6 text-sm text-rose-400">{loadError}</p>
             ) : requests.length === 0 ? (
               <p className="p-6 text-xs text-[var(--wg-muted)]">No source requests in the inbox yet.</p>
             ) : (
@@ -194,6 +217,10 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
                 <button type="button" onClick={() => setSelected(null)} className="text-xs text-[var(--wg-muted)] cursor-pointer">Close</button>
               </div>
 
+              <div className="text-xs break-words whitespace-pre-wrap">
+                <p>{selected.url}</p>
+                <p>{selected.notes}</p>
+              </div>
               <div className="space-y-1.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[#A3E635]">Stored Article Sources</p>
                 {(selected.stored_sources || []).length > 0 ? (
@@ -207,10 +234,15 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
                     </div>
                   ))
                 ) : (
-                  <p className="text-xs text-[var(--wg-muted)]">No external URLs stored on this record; template pre-filled below.</p>
+                  <p className="text-xs text-[var(--wg-muted)]">No research links were saved. Review the article and add sources manually before sending.</p>
                 )}
               </div>
 
+              {selected.status !== 'pending' ? (
+                <div className="whitespace-pre-wrap break-words text-sm">
+                  {selected.status === 'sent' ? selected.sent_email_body : selected.rejection_reason}
+                </div>
+              ) : <>
               <div className="space-y-2.5">
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--wg-muted)]">Send Sources by Email (Owner / Editor)</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -218,7 +250,7 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
                   <input type="text" value={emailSubject} onChange={(e) => setEmailSubject(e.target.value)} placeholder="Subject" className="h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
                 </div>
                 <textarea rows={4} value={emailBody} onChange={(e) => setEmailBody(e.target.value)} className="w-full p-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
-                <button type="button" disabled={busy} onClick={handleSendEmail} className="inline-flex items-center gap-2 px-4 h-10 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">
+                <button type="button" disabled={busy || !emailBody.trim() || !emailTo.trim()} onClick={handleSendEmail} className="inline-flex items-center gap-2 px-4 h-10 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">
                   <Mail className="w-3.5 h-3.5" /> Send Sources by Email
                 </button>
               </div>
@@ -230,6 +262,7 @@ export default function SourceRequestsPage({ token = '', articles = [] }) {
                   <button type="button" disabled={busy} onClick={handleReject} className="px-4 h-10 rounded-[10px] bg-rose-600 text-white text-xs font-bold cursor-pointer">Reject</button>
                 </div>
               </div>
+              </>}
             </div>
           )}
         </div>

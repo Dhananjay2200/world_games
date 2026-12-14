@@ -249,6 +249,7 @@ async def publisher_node(state: WorldGamesState) -> Dict[str, Any]:
             article_data=state["article"],
             seo_data=state["seo"],
             image_data=state["image"],
+            citations=state.get("research", {}).get("citations", []),
             eval_data=state["evaluation"],
             article_type=state.get("article_type", "PLAYBOOK"),
         )

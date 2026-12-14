@@ -203,6 +203,8 @@ class ResearchService:
                 if r.get("url") and r.get("url") != "tavily_answer"
             ],
         }
+        if wiki_data and wiki_data.get("extract") and wiki_data.get("page_id"):
+            dossier["citations"].append(f"https://en.wikipedia.org/?curid={wiki_data['page_id']}")
         return dossier
 
     async def fetch_google_news_rss(self, query: str, limit: int = 4) -> List[Dict]:
