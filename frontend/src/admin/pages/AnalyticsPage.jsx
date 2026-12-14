@@ -1,3 +1,4 @@
+import GoogleAnalyticsReport from './GoogleAnalyticsReport';
 import React, { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Bot, Download } from 'lucide-react';
@@ -219,6 +220,9 @@ export default function AnalyticsPage({ trafficData = null, articles = [], onDay
         </div>
       </div>
 
+      <GoogleAnalyticsReport days={days} fromDate={fromDate} toDate={toDate} />
+
+      <h2 className="font-display text-base font-bold">World Game traffic</h2>
       <div className="flex flex-wrap gap-2">
         {VIEWS.map((v) => (
           <button key={v} type="button" onClick={() => setView(v)} className={`h-9 rounded-[12px] px-3.5 text-xs font-semibold cursor-pointer ${view === v ? 'bg-[#7C3AED] text-white' : 'bg-[var(--wg-surface)] border border-[var(--wg-border)]'}`}>

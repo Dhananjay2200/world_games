@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import smtplib
 import struct
@@ -20,7 +21,7 @@ import uuid
 from email.message import EmailMessage
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -141,7 +142,8 @@ def _default_settings() -> Dict[str, Any]:
             "indexingEnabled": True,
         },
         "integrations": {
-            "ga4Id": "",
+            "ga4Id": s.GA4_MEASUREMENT_ID,
+            "allowSearchBots": False,
             "clarityId": "",
         },
         "notifications": {
@@ -457,6 +459,31 @@ def reject_source_request(req_id: int, payload: RejectRequestPayload, admin_user
         db.close()
 
 
+@router.get("/ga4")
+def ga4_report(response: Response, days: int = Query(30, ge=1, le=366), start: str = "",
+               end: str = "", _admin: str = Depends(require_admin)):
+    from app.services.ga4 import report
+    response.headers["Cache-Control"] = "private, no-store"
+    return report(days, start, end)
+
+
+def search_bots_allowed():
+    try:
+        with SessionLocal() as db:
+            raw = db.execute(text("SELECT settings_json FROM admin_platform_settings WHERE id = 1")).scalar()
+            return bool(raw and json.loads(raw).get("integrations", {}).get("allowSearchBots") is True)
+    except Exception:
+        return False
+
+
+def _measurement_id(integrations):
+    # Legacy settings stored an empty placeholder before GA4 was implemented.
+    if integrations.get("ga4Disabled") is True and not integrations.get("ga4Id"):
+        return ""
+    value = str(integrations.get("ga4Id") or get_settings().GA4_MEASUREMENT_ID).strip().upper()
+    return value if re.fullmatch(r"G-[A-Z0-9]{4,20}", value) else ""
+
+
 @router.get("/public/site-config")
 def get_public_site_config():
     _ensure_tables()
@@ -464,8 +491,10 @@ def get_public_site_config():
     db = SessionLocal()
     try:
         row = db.execute(text("SELECT settings_json FROM admin_platform_settings WHERE id = 1")).first()
+        measurement = _measurement_id({})
         if row and row[0]:
             saved = json.loads(row[0])
+            measurement = _measurement_id(saved.get("integrations") or {})
             if isinstance(saved.get("general"), dict):
                 defaults["general"].update(saved["general"])
             if isinstance(saved.get("ads"), dict):
@@ -473,6 +502,7 @@ def get_public_site_config():
         gen = defaults["general"]
         ads = defaults["ads"]
         return {
+            "ga4Id": measurement,
             "social": {
                 "youtube": (gen.get("socialYoutube") or "").strip(),
                 "instagram": (gen.get("socialInstagram") or "").strip(),
@@ -559,6 +589,7 @@ def get_admin_settings(_admin: str = Depends(require_admin)):
             for section, vals in saved.items():
                 if isinstance(vals, dict) and isinstance(defaults.get(section), dict):
                     defaults[section].update(vals)
+        defaults["integrations"]["ga4Id"] = _measurement_id(defaults["integrations"])
         return {
             "settings": defaults,
             "integrations_status": _integration_status(),
@@ -572,6 +603,14 @@ def get_admin_settings(_admin: str = Depends(require_admin)):
 def save_admin_settings(payload: Dict[str, Any], _admin: str = Depends(require_admin)):
     _ensure_tables()
     settings_data = payload.get("settings") if isinstance(payload.get("settings"), dict) else payload
+    integrations = settings_data.get("integrations", {})
+    if not isinstance(integrations, dict):
+        raise HTTPException(400, "Invalid integrations.")
+    measurement = str(integrations.get("ga4Id") or "").strip().upper()
+    if measurement and not re.fullmatch(r"G-[A-Z0-9]{4,20}", measurement):
+        raise HTTPException(400, "GA4 Measurement ID must start with G- followed by letters and numbers.")
+    integrations["ga4Id"] = measurement
+    integrations["ga4Disabled"] = not measurement
     pub = settings_data.get("publishing", {})
     if "dailyTarget" in pub:
         pub["dailyTarget"] = max(200, int(pub["dailyTarget"] or 200))

@@ -77,7 +77,8 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
         setIntegrationsStatus(data.integrations_status || []);
         setToast('Settings saved to database.');
       } else {
-        setToast('Failed to save settings.');
+        const data = await res.json().catch(() => ({}));
+        setToast(typeof data.detail === 'string' ? data.detail : 'Failed to save settings.');
       }
     } finally {
       setSaving(false);
@@ -286,6 +287,9 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
               <Field label="GA4 Measurement ID" value={settings.integrations.ga4Id} onChange={(v) => update('integrations', 'ga4Id', v)} />
               <Field label="Microsoft Clarity ID" value={settings.integrations.clarityId} onChange={(v) => update('integrations', 'clarityId', v)} />
             </div>
+            <p className="text-xs text-[var(--wg-muted)]">Use the G- ID from your GA4 web stream. Tracking starts after visitors accept analytics cookies. Leave blank to disable.</p>
+            <Toggle label="Allow major search crawlers (Google, Bing, DuckDuckGo, Apple and Yandex)" checked={settings.integrations.allowSearchBots} onChange={(v) => update('integrations', 'allowSearchBots', v)} />
+            <p className="text-xs text-[var(--wg-muted)]">Off blocks recognized crawlers and may reduce search visibility. Recognized AI crawlers remain blocked either way.</p>
             <div className="pt-2 border-t border-[var(--wg-border)] flex flex-col sm:flex-row gap-2">
               <input type="email" value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="Test recipient email" className="flex-1 h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
               <button type="button" onClick={handleSmtpTest} className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">

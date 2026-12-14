@@ -3,7 +3,6 @@ Main FastAPI Application Entrypoint for WorldGames AI.
 High-throughput, GZip-compressed, static SPA-ready platform built for 1M+ concurrent readers.
 """
 
-import asyncio
 import os
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request, Response
@@ -14,12 +13,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.config import get_settings
-from app.database.session import SessionLocal, get_db, init_models
+from app.database.session import get_db, init_models
 from app.database.models import GameArticle
 from app.api.routes import health, topics, articles, publishing, workflow, automation, auth, news, engagement, analytics, admin_ops
 from app.api.routes.analytics import (
     classify_traffic_source,
-    detect_device_name,
     detect_location,
     record_traffic_event,
 )
@@ -83,68 +81,29 @@ app.include_router(analytics.router, prefix=API_V1_PREFIX)
 app.include_router(admin_ops.router, prefix=API_V1_PREFIX)
 
 
+SEARCH_BOTS = ("Googlebot", "Bingbot", "DuckDuckBot", "Applebot", "YandexBot")
+
+
 @app.middleware("http")
-async def track_ai_crawler_fetches(request: Request, call_next):
-    response = await call_next(request)
-    try:
-        path = request.url.path or "/"
-        if (
-            request.method == "GET"
-            and path not in ("/llms.txt", "/llms-full.txt")
-            and not path.startswith(("/assets/", "/api/v1/analytics", "/api/v1/auth", "/api/v1/automation", "/favicon"))
-        ):
-            ua = request.headers.get("user-agent", "")
-            _, stype = classify_traffic_source(user_agent=ua, path=path)
-            if stype in ("ai_crawler", "search_crawler"):
-                ref = request.headers.get("referer", "")
-                dev = detect_device_name(ua)
-
-                def _log_bot():
-                    db = SessionLocal()
-                    try:
-                        loc = detect_location(request)
-                        record_traffic_event(
-                            db=db,
-                            path=path,
-                            referrer=ref,
-                            user_agent=ua,
-                            device_name=dev,
-                            location=loc,
-                        )
-                    finally:
-                        db.close()
-
-                asyncio.create_task(run_in_threadpool(_log_bot))
-    except Exception:
-        pass
-    return response
+async def block_crawlers(request: Request, call_next):
+    if request.url.path != "/robots.txt":
+        ua = request.headers.get("user-agent", "")
+        name, kind = classify_traffic_source(user_agent=ua)
+        if kind in ("ai_crawler", "search_crawler"):
+            allowed = name in SEARCH_BOTS and await run_in_threadpool(admin_ops.search_bots_allowed)
+            if not allowed:
+                return Response(status_code=403, headers={"Cache-Control": "no-store"})
+    return await call_next(request)
 
 
 @app.get("/robots.txt", tags=["SEO"])
-async def serve_robots():
-    base_url = settings.SITE_URL.rstrip("/")
-    robots_body = "\n".join([
-        "User-agent: *",
-        "Allow: /",
-        "Disallow: /admin",
-        "Disallow: /api/v1/auth",
-        "",
-        "# Search & AI Answer Engine Crawlers (SEO + AEO)",
-        "User-agent: GPTBot",
-        "Allow: /",
-        "User-agent: OAI-SearchBot",
-        "Allow: /",
-        "User-agent: PerplexityBot",
-        "Allow: /",
-        "User-agent: ClaudeBot",
-        "Allow: /",
-        "User-agent: Google-Extended",
-        "Allow: /",
-        "",
-        f"Sitemap: {base_url}/sitemap.xml",
-        f"Llms-Txt: {base_url}/llms.txt",
-    ])
-    return Response(content=robots_body, media_type="text/plain")
+def serve_robots():
+    rules = ["User-agent: *", "Disallow: /", ""]
+    if admin_ops.search_bots_allowed():
+        rules.extend(f"User-agent: {bot}" for bot in SEARCH_BOTS)
+        rules.extend(["Allow: /", "Disallow: /admin", "Disallow: /api/v1/auth", "",
+                      f"Sitemap: {settings.SITE_URL.rstrip('/')}/sitemap.xml"])
+    return Response(content="\n".join(rules) + "\n", media_type="text/plain")
 
 
 @app.get("/sitemap.xml", tags=["SEO"])

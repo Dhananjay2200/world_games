@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 15  # 15 days
 
+    GA4_MEASUREMENT_ID: str = "G-V7FQSL5REQ"
+    GA4_PROPERTY_ID: str = "569568216"
+    GOOGLE_APPLICATION_CREDENTIALS: str = ""
+
     # Public Reader Google Sign-In
     GOOGLE_CLIENT_ID: str = ""
     COOKIE_DOMAIN: str = ".worldgame.in"

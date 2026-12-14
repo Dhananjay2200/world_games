@@ -1,3 +1,4 @@
+import { useGoogleAnalytics } from './services/googleAnalytics';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowLeft, ArrowUp, Shield } from 'lucide-react';
 import {
@@ -66,6 +67,7 @@ function getSessionId() {
 
 export default function App() {
   const [route, setRoute] = useState(() => parseRoute(window.location.pathname));
+  const setAnalyticsConsent = useGoogleAnalytics(route);
   const [cookieBannerOpen, setCookieBannerOpen] = useState(() => {
     try {
       return !localStorage.getItem('wg_cookie_consent');
@@ -545,10 +547,12 @@ export default function App() {
       <CookieConsentBanner
         open={cookieBannerOpen}
         onAcceptAll={() => {
+          setAnalyticsConsent(true);
           try { localStorage.setItem('wg_cookie_consent', 'all'); } catch {}
           setCookieBannerOpen(false);
         }}
         onNecessaryOnly={() => {
+          setAnalyticsConsent(false);
           try { localStorage.setItem('wg_cookie_consent', 'necessary'); } catch {}
           setCookieBannerOpen(false);
         }}
