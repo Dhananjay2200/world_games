@@ -40,7 +40,8 @@ def report(days: int, start: str = "", end: str = "", *, detailed: bool = False)
         data = request(session, method, {"metrics": [{"name": m} for m in metrics], **options})
         rows = data.get("rows", [])
         values = rows[0]["metricValues"] if rows else []
-        return {key: int(values[i]["value"]) if rows else 0 for i, key in enumerate(metrics)}
+        return {key: (float if key == "averageSessionDuration" else int)(values[i]["value"])
+                if rows else 0 for i, key in enumerate(metrics)}
 
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -50,7 +51,10 @@ def report(days: int, start: str = "", end: str = "", *, detailed: bool = False)
         credentials, _ = google.auth.load_credentials_from_dict(
             cred_info, scopes=["https://www.googleapis.com/auth/analytics.readonly"])
         with AuthorizedSession(credentials) as session:
-            totals = fetch(session, "runReport", ["activeUsers", "sessions", "screenPageViews"],
+            summary = ["activeUsers", "sessions", "screenPageViews"]
+            if detailed:
+                summary.append("averageSessionDuration")
+            totals = fetch(session, "runReport", summary,
                            dateRanges=[{"startDate": start, "endDate": end}])
             live = fetch(session, "runRealtimeReport", ["activeUsers"])
             result = {**totals, "liveUsers": live["activeUsers"]}
@@ -80,6 +84,28 @@ def report(days: int, start: str = "", end: str = "", *, detailed: bool = False)
                          "value": int(row["metricValues"][0]["value"])}
                         for row in data.get("rows", [])
                     ]
+                dimensions = ["dateHourMinute", "city", "region", "country", "deviceCategory",
+                              "mobileDeviceBranding", "mobileDeviceModel", "operatingSystem", "browser"]
+                try:
+                    activity = request(session, "runReport", {
+                        "dateRanges": [{"startDate": start, "endDate": end}],
+                        "dimensions": [{"name": name} for name in dimensions],
+                        "metrics": [{"name": "screenPageViews"}],
+                        "metricFilter": {"filter": {"fieldName": "screenPageViews", "numericFilter": {
+                            "operation": "GREATER_THAN", "value": {"int64Value": "0"}}}},
+                        "orderBys": [{"dimension": {"dimensionName": "dateHourMinute"}, "desc": True}],
+                        "limit": "100",
+                    })
+                    result["activity"] = [
+                        {**dict(zip(dimensions, (v["value"] for v in row["dimensionValues"]), strict=True)),
+                         "views": int(row["metricValues"][0]["value"])}
+                        for row in activity.get("rows", [])
+                    ]
+                    result["timeZone"] = activity.get("metadata", {}).get("timeZone", "")
+                except HTTPException as exc:
+                    result["activityError"] = exc.detail
+                except Exception:
+                    result["activityError"] = "GA4 activity details unavailable. Try refreshing."
             return result
     except HTTPException:
         raise

@@ -80,6 +80,47 @@ const groups = [
   ['deviceCategory', 'Devices', 'Active users'],
 ];
 
+function activityFields(row) {
+  const join = (...values) => [...new Set(values.filter(v => v && v !== '(not set)'))].join(', ') || 'Unknown';
+  const time = row.dateHourMinute.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/, '$1-$2-$3 $4:$5');
+  return [time, join(row.city, row.region, row.country),
+    join(row.deviceCategory, row.mobileDeviceBranding, row.mobileDeviceModel),
+    join(row.operatingSystem, row.browser), row.views];
+}
+
+const headings = ['Time', 'Location', 'Device', 'OS and browser', 'Views'];
+
+function Activity({ data }) {
+  const seconds = Math.round(data.averageSessionDuration || 0);
+  return (
+    <section className="min-w-0 space-y-3 border-t border-[var(--wg-border)] pt-4">
+      <div className="flex flex-wrap justify-between gap-2 text-sm">
+        <h3 className="font-bold">Recent page views</h3>
+        {data.averageSessionDuration != null && <span>Avg. session duration <strong>{Math.floor(seconds / 60)}m {seconds % 60}s</strong></span>}
+      </div>
+      <p className="text-xs text-[var(--wg-muted)]">Latest 100 groups by minute in {data.timeZone || 'the GA4 property time zone'} for the selected dates. Locations are approximate. Device models appear when reported by GA4.</p>
+      {data.activityError || !data.activity?.length ? (
+        <p className="text-sm" role="status">{data.activityError || 'No page views for this period.'}</p>
+      ) : (
+        <div className="max-h-96 overflow-auto rounded-xl border border-[var(--wg-border)]">
+          <table className="w-full min-w-[680px] text-left text-xs">
+            <thead className="sticky top-0 bg-[var(--wg-input-bg)]">
+              <tr>{headings.map(label => <th key={label} className="p-3">{label}</th>)}</tr>
+            </thead>
+            <tbody>{data.activity.map((row, index) => (
+              <tr key={index} className="border-t border-[var(--wg-border)]">
+                {activityFields(row).map((value, i) => (
+                  <td key={i} className={'p-3 ' + (i === 0 ? 'whitespace-nowrap tabular-nums' : '')}>{value}</td>
+                ))}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Breakdown({ data }) {
   const days = data.date.map(row => ({
     ...row, name: row.name.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
@@ -89,6 +130,11 @@ function Breakdown({ data }) {
     for (const [key, label] of metrics) rows.push(['Summary', label, label, data[key]]);
     for (const [key, label, metric] of [...groups, ['date', 'Daily views', 'Views']]) {
       for (const row of data[key]) rows.push([label, row.name, metric, row.value]);
+    }
+    if (data.averageSessionDuration != null) rows.push(['Summary', 'Avg. session duration', 'Seconds', data.averageSessionDuration]);
+    if (data.activity?.length) {
+      rows.push([], ['Time (' + (data.timeZone || 'GA4 property time') + ')', ...headings.slice(1)]);
+      rows.push(...data.activity.map(activityFields));
     }
     const quote = value => '"' + String(value).replace(/^([=+@\-\t\r])/, "'$1").replaceAll('"', '""') + '"';
     const csv = rows.map(row => row.map(quote).join(',')).join('\r\n');
@@ -100,6 +146,7 @@ function Breakdown({ data }) {
   }
   return (
     <>
+      <Activity data={data} />
       <div className="flex items-center justify-between pt-3 border-t border-[var(--wg-border)]">
         <h3 className="text-sm font-bold">Daily views</h3>
         <button className="text-xs font-semibold rounded-lg border border-[var(--wg-border)] px-3 py-2" onClick={download}>Download CSV</button>

@@ -21,12 +21,23 @@ class GoogleTrafficTests(unittest.TestCase):
         post = session.return_value.__enter__.return_value.post
         post.return_value.status_code = 200
         row = {"dimensionValues": [{"value": "/story"}], "metricValues": [{"value": "5"}]}
-        post.return_value.json.side_effect = [{}, {}, {"reports": [{}, {}, {"rows": [row]}, {}, {}]}]
+        details = ["202612151230", "Surat", "Gujarat", "India", "mobile", "Google", "Pixel", "Android", "Chrome"]
+        post.return_value.json.side_effect = [
+            {"rows": [{"metricValues": [{"value": x} for x in ("1", "1", "5", "71.5")]}]},
+            {}, {"reports": [{}, {}, {"rows": [row]}, {}, {}]},
+            {"metadata": {"timeZone": "Asia/Kolkata"}, "rows": [
+                {"dimensionValues": [{"value": x} for x in details], "metricValues": [{"value": "5"}]}]},
+        ]
         result = ga4.report(30, detailed=True)
         self.assertEqual(result["pagePath"], [{"name": "/story", "value": 5}])
         self.assertEqual(result["country"], [])
-        self.assertTrue(post.call_args.args[0].endswith(":batchRunReports"))
-        self.assertEqual(len(post.call_args.kwargs["json"]["requests"]), 5)
+        self.assertTrue(post.call_args_list[-2].args[0].endswith(":batchRunReports"))
+        self.assertEqual(len(post.call_args_list[-2].kwargs["json"]["requests"]), 5)
+        self.assertEqual(result["activity"][0]["mobileDeviceModel"], "Pixel")
+        self.assertEqual(result["activity"][0]["city"], "Surat")
+        self.assertEqual(result["activity"][0]["dateHourMinute"], "202612151230")
+        self.assertEqual(result["averageSessionDuration"], 71.5)
+        self.assertEqual(result["timeZone"], "Asia/Kolkata")
         post.return_value.status_code = 403
         with self.assertRaises(HTTPException) as exc:
             ga4.report(30)
