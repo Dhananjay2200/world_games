@@ -16,9 +16,19 @@ def enroll(path):
     if dotenv_values(path).get("ADMIN_TOTP_SECRET"):
         raise SystemExit("Owner authenticator already configured. No changes made.")
     secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii")
-    print("In Google Authenticator choose + and Enter a setup key.")
+    import qrcode
+
+    print("Google Authenticator > + > Scan a QR code. Keep this terminal private.")
+    qr = qrcode.QRCode(border=4)
+    qr.add_data(f"otpauth://totp/World%20Game:Owner?secret={secret}&issuer=World%20Game")
+    try:
+        qr.print_ascii(tty=True)
+    except (UnicodeError, OSError):
+        print("QR display unavailable.")
+    print("For manual setup choose Enter a setup key. Copy only the line below the label.")
     print("Account name: World Game Owner. Type: Time based.")
-    print("Private setup key (never share):", secret)
+    print("Private setup key (never share)")
+    print(secret)
     code = getpass("Enter the six-digit code to confirm: ")
     if not _verify_totp_code(secret, code):
         raise SystemExit("Invalid code. No changes made. Remove the unused entry and retry.")

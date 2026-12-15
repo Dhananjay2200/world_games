@@ -173,6 +173,16 @@ class EditorialTests(TestCase):
         self.assertEqual(login("author", password, "bad").status_code, 401)
         editor = headers(login("Author", password, code))
         self.assertEqual(self.client.get(self.url, headers=editor).status_code, 200)
+        owner_url = users + "/owner/email"
+        change = {"email": "New.Owner@example.org"}
+        self.assertEqual(self.client.patch(owner_url, json=change, headers=editor).status_code, 403)
+        self.assertEqual(self.client.patch(owner_url, json={"email":"invalid"}).status_code, 400)
+        self.assertEqual(self.client.patch(owner_url, json={"email":data["email"]}).status_code, 409)
+        self.assertEqual(self.client.patch(owner_url, json=change).status_code, 200)
+        owner = self.client.get(users).json()["users"][0]
+        self.assertTrue(owner["can_edit_email"])
+        self.assertEqual(owner["email"], "new.owner@example.org")
+        self.assertEqual(login("boss", password).json(), {"status":"totp_required"})
         self.assertEqual(self.client.get(users, headers=editor).status_code, 403)
         self.assertEqual(self.client.get(self.root+"settings", headers=editor).status_code, 403)
         self.assertEqual(self.client.delete(member, headers=editor).status_code, 403)

@@ -260,10 +260,13 @@ def login(req: LoginRequest, request: Request):
                         claims["revision"] = member["revision"]
                         db.execute(text("UPDATE admin_team_users SET last_active_at=CURRENT_TIMESTAMP WHERE id=:id"),
                                    {"id": member["id"]})
+                    login_email = member["email"] if member else db.execute(text(
+                        "SELECT email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1"
+                    )).scalar() or expected_user
                     db.execute(text("""
                         INSERT INTO admin_login_history (user_email, role, ip_address, method, success)
                         VALUES (:email, :role, :ip, 'password + TOTP', TRUE)
-                    """), {"email": expected_user if owner else member["email"],
+                    """), {"email": login_email,
                            "role": claims["access_role"], "ip": client_ip[:128]})
                     db.commit()
     if claims:

@@ -18,12 +18,14 @@ elif [ -d ".venv" ]; then
 fi
 
 echo "[*] Restarting backend service ($SERVICE_NAME)..."
-if command -v systemctl >/dev/null 2>&1 && systemctl list-unit-files | grep -q "^${SERVICE_NAME}.service"; then
+if command -v systemctl >/dev/null 2>&1 && [ "$(systemctl show -p LoadState --value "$SERVICE_NAME.service" 2>/dev/null)" = loaded ]; then
   sudo systemctl restart "$SERVICE_NAME"
+  systemctl is-active --quiet "$SERVICE_NAME"
 elif command -v pm2 >/dev/null 2>&1 && pm2 describe "$SERVICE_NAME" >/dev/null 2>&1; then
-  pm2 restart "$SERVICE_NAME"
+  pm2 restart "$SERVICE_NAME" --update-env
 else
   echo "[!] Service '$SERVICE_NAME' not matched in systemd or pm2 — set VPS_SERVICE_NAME secret if needed."
+  exit 1
 fi
 
 echo "[+] World Games deployment complete."

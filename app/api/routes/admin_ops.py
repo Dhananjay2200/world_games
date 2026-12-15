@@ -779,6 +779,35 @@ class VerifyTotpPayload(BaseModel):
     code: str
 
 
+class OwnerEmailPayload(BaseModel):
+    email: str
+
+
+@router.patch("/users/owner/email")
+def update_owner_email(payload: OwnerEmailPayload, admin: dict = Depends(require_admin)):
+    if admin.get("role") != "admin":
+        raise HTTPException(403, "Only the owner can change this address.")
+    email = payload.email.strip().lower()
+    if len(email) > 255 or not re.fullmatch(r"[^@\s]+@[^@\s]+[.][^@\s]+", email):
+        raise HTTPException(400, "Enter a valid email address.")
+    _ensure_tables()
+    with SessionLocal() as db:
+        _seed_initial_users(db)
+        owner = db.execute(text("SELECT id FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1")).scalar()
+        if owner is None:
+            raise HTTPException(404, "Owner record missing.")
+        if db.execute(text("SELECT id FROM admin_team_users WHERE lower(email)=:email AND id<>:id"),
+                      {"email": email, "id": owner}).first():
+            raise HTTPException(409, "This email already belongs to another member.")
+        try:
+            db.execute(text("UPDATE admin_team_users SET email=:email WHERE id=:id AND role='Owner'"),
+                       {"email": email, "id": owner})
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "This email already belongs to another member.")
+    return {"email": email}
+
+
 @router.get("/users")
 def list_admin_users(_admin: str = Depends(require_admin)):
     _ensure_tables()
@@ -795,7 +824,8 @@ def list_admin_users(_admin: str = Depends(require_admin)):
             FROM admin_login_history ORDER BY id DESC LIMIT 50
         """)).mappings().all()
         settings = get_settings()
-        members = [dict(u, login_ready=bool(u["username"] and u["totp_enabled"] and settings.ADMIN_PASSWORD)) for u in users]
+        owner_id = next((u["id"] for u in users if u["role"] == "Owner"), None)
+        members = [dict(u, can_edit_email=u["id"] == owner_id, login_ready=bool(u["username"] and u["totp_enabled"] and settings.ADMIN_PASSWORD)) for u in users]
         return {"users": members, "login_history": [dict(h) for h in history]}
     finally:
         db.close()

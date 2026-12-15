@@ -6,6 +6,8 @@ export default function UsersPage({ token = '' }) {
   const [users, setUsers] = useState([]);
   const [history, setHistory] = useState([]);
   const [email, setEmail] = useState('');
+  const [ownerEmail, setOwnerEmail] = useState(null);
+  const [savingEmail, setSavingEmail] = useState(false);
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState('Editor');
@@ -41,6 +43,20 @@ export default function UsersPage({ token = '' }) {
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
+
+  const saveOwnerEmail = async event => {
+    event.preventDefault();
+    setSavingEmail(true);
+    const res = await checkedFetch(apiUrl('/api/v1/admin-ops/users/owner/email'), {
+      method: 'PATCH', headers, body: JSON.stringify({ email: ownerEmail.trim() }),
+    });
+    if (res.ok) {
+      setOwnerEmail(null);
+      setToast('Owner email saved. Your username and authenticator are unchanged.');
+      await loadUsers();
+    }
+    setSavingEmail(false);
+  };
 
   const handleInvite = async (e) => {
     e.preventDefault();
@@ -166,6 +182,17 @@ export default function UsersPage({ token = '' }) {
                         {u.username && <span className={u.login_ready ? 'text-green-500' : 'text-amber-500'}>{u.login_ready ? 'Login enabled' : 'Setup required'}</span>}
                       </>}
                       <p className="text-[11px] text-[var(--wg-muted)]">{u.email}</p>
+                      {u.can_edit_email && (ownerEmail === null ? (
+                        <button type="button" onClick={() => setOwnerEmail(u.email)} className="mt-2 underline">Edit email</button>
+                      ) : (
+                        <form onSubmit={saveOwnerEmail} className="mt-2 space-y-2 min-w-52">
+                          <input type="email" aria-label="Owner email" autoFocus required maxLength={255}
+                            value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)}
+                            className="w-full rounded-lg border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-2" />
+                          <button disabled={savingEmail} className="rounded-lg bg-[#7C3AED] px-3 py-2 text-white">Save email</button>
+                          <button type="button" disabled={savingEmail} onClick={() => setOwnerEmail(null)} className="ml-3">Cancel</button>
+                        </form>
+                      ))}
                     </td>
                     <td className="py-3.5 px-4">
                       <select disabled={u.role === 'Owner'} value={u.role} onChange={(e) => handleRoleChange(u.id, e.target.value)} className="px-2 py-1 rounded border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)]">

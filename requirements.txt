@@ -18,3 +18,4 @@ pyjwt
 google-auth
 typing-extensions
 Pillow>=11
+qrcode>=7.4,<9

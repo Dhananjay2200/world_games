@@ -47,10 +47,15 @@ jobs:
           ssh -4 -i ~/.ssh/deploy_key -p "${VPS_PORT:-22}" \
             -o StrictHostKeyChecking=no \
             -o IdentitiesOnly=yes \
-            -o ConnectTimeout=15 \
+            -o BatchMode=yes \
+            -o ConnectionAttempts=3 \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=4 \
             "${VPS_USER}@${VPS_HOST}" \
             "APP_DIR='${VPS_APP_DIR:-}' SERVICE_NAME='${VPS_SERVICE_NAME:-worldgames}' bash -s" << 'REMOTE_SCRIPT'
           set -euo pipefail
+          echo "[+] Connected to VPS. Checking deployment directory."
 
           if [ -z "$APP_DIR" ]; then
             for candidate in \
