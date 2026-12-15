@@ -1,5 +1,5 @@
 import { languages, LanguageContext } from './languages';
-import { useTranslations } from './useTranslations';
+import { prepareTranslation, useTranslations } from './useTranslations';
 import { publicSiteConfig, useGoogleAnalytics } from './services/googleAnalytics';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowLeft, ArrowUp, Shield } from 'lucide-react';
@@ -401,6 +401,7 @@ export default function App() {
         menuCodes={menuCodes}
         language={language}
         onLanguage={value => {
+          prepareTranslation(value);
           setPreference(value);
           try { localStorage.setItem('wg-language', value); } catch {}
         }}

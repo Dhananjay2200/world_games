@@ -1,22 +1,79 @@
 import { useEffect, useState } from 'react';
 import { apiUrl } from './config';
 
+// Starting a language pack download requires a user gesture.
+let selectedPack;
+export function prepareTranslation(language) {
+  if (selectedPack?.language === language) return;
+  selectedPack?.ready.then(translator => translator?.destroy());
+  selectedPack = null;
+  if (language === 'en' || !window.Translator) return;
+  const pack = { language };
+  selectedPack = pack;
+  pack.ready = openTranslator(language).catch(() => null);
+}
+
+async function openTranslator(language) {
+  const options = { sourceLanguage: 'en', targetLanguage: language };
+  if (!window.Translator || await window.Translator.availability(options) === 'unavailable') return null;
+  return window.Translator.create(options);
+}
+
+async function browserTranslator(language) {
+  const pack = selectedPack?.language === language ? selectedPack : null;
+  if (pack) {
+    selectedPack = null;
+    const translator = await pack.ready;
+    if (translator) return translator;
+  }
+  return openTranslator(language);
+}
+
+async function translateArticle(article, language, signal, update) {
+  const translator = await browserTranslator(language);
+  if (!translator) throw new Error('Translation unavailable');
+  try {
+    const result = {};
+    for (const field of ['title', 'summary', 'content']) {
+      if (!article[field]) continue;
+      // Keep code, URLs, Markdown delimiters and paragraph breaks intact.
+      const parts = article[field].split(/(```[\s\S]*?```|`[^`\n]*`|https?:\/\/[^\s)]+|\]\([^\n)]*\)|^[ \t]*(?:#{1,6}|[-*+>]|\d+[.)])[ \t]+|\n+|\*+|__|!?\[|\||<[^>\n]+>)/gm);
+      for (let i = 0; i < parts.length; i += 2) {
+        if (signal.aborted) return;
+        const text = parts[i].trim();
+        if (/[a-z]/i.test(text)) {
+          const translated = await translator.translate(text, { signal });
+          parts[i] = parts[i].replace(text, () => translated);
+        }
+      }
+      result[field] = parts.join('');
+      update({ [article.id]: { ...result } }, 'waiting');
+    }
+    update({ [article.id]: result }, '');
+  } finally {
+    translator.destroy();
+  }
+}
+
 // A listing can read existing translations but cannot trigger paid translation.
 async function translateCards(items, language, signal, update) {
   const query = new URLSearchParams();
   items.forEach(item => query.append('ids', item.id));
-  const response = await fetch(apiUrl('/api/v1/articles/translations/' + language + '?' + query), { signal });
-  if (!response.ok) throw new Error();
-  const cards = await response.json();
+  let cards = {};
+  try {
+    const response = await fetch(apiUrl('/api/v1/articles/translations/' + language + '?' + query), { signal });
+    if (response.ok) cards = await response.json();
+  } catch {
+    if (signal.aborted) return;
+  }
   const missing = items.filter(item => !cards[item.id]);
   update({ ...cards }, missing.length ? 'waiting' : '');
   if (!missing.length) return;
-  const options = { sourceLanguage: 'en', targetLanguage: language };
-  if (!window.Translator || await window.Translator.availability(options) !== 'available') {
+  const translator = await browserTranslator(language);
+  if (!translator) {
     update(cards, 'unavailable');
     return;
   }
-  const translator = await window.Translator.create({ ...options, signal });
   try {
     for (const item of missing) {
       if (signal.aborted) return;
@@ -75,6 +132,12 @@ export function useTranslations(language, route, articles, article) {
         }
         update(last, 'unavailable');
       } catch {
+        if (full && !signal.aborted) {
+          try {
+            await translateArticle(article, language, signal, update);
+            return;
+          } catch { /* Keep any fields already translated. */ }
+        }
         update(last, 'unavailable');
       }
     }
