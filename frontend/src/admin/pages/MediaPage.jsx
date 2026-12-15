@@ -59,15 +59,18 @@ export default function MediaPage({ duplicatesOnly = false, onReplace }) {
         </dl>
         <p className="text-xs text-[var(--wg-muted)]">Compared image URLs and available visual fingerprints. {report.hashed} articles have fingerprints.</p>
         {notice && <p role="status" className="text-sm">{notice}</p>}
-        {!!report.mismatches?.length && (
-          <details className="wg-surface p-4">
-            <summary className="cursor-pointer font-semibold">Check image relevance ({report.mismatches.length})</summary>
-            <p className="my-3 text-xs text-[var(--wg-muted)]">These captions are missing or do not match the subject. Review the photo before replacing it. Generation may use image credits.</p>
-            {report.mismatches.slice(-visible).reverse().map(item => (
+        {[
+          ['Missing images', report.missing_articles, 'Find a relevant photo or generate an illustration.'],
+          ['Check image relevance', report.mismatches, 'Review the photo and caption before replacing it.'],
+        ].map(([label, articles, hint]) => articles?.length > 0 && (
+          <details key={label} className="wg-surface p-4">
+            <summary className="cursor-pointer font-semibold">{label} ({articles.length})</summary>
+            <p className="my-3 text-xs text-[var(--wg-muted)]">{hint} Generation may use image credits.</p>
+            {articles.slice(-visible).reverse().map(item => (
               <div key={item.id} className="flex flex-wrap items-center gap-3 border-t border-[var(--wg-border)] py-3 text-xs">
-                <img src={item.url} alt="" loading="lazy" className="w-28 aspect-video object-cover rounded-lg" />
+                {item.url && <img src={item.url} alt="" loading="lazy" className="w-28 aspect-video object-cover rounded-lg" />}
                 <div className="flex-1 min-w-40">
-                  <strong>WG-{item.id} ? {item.title}</strong>
+                  <strong>WG-{item.id} - {item.title}</strong>
                   <p className="mt-1 text-[var(--wg-muted)]">{item.caption || 'No caption'}</p>
                 </div>
                 {onReplace && <button type="button" disabled={working !== null}
@@ -81,12 +84,12 @@ export default function MediaPage({ duplicatesOnly = false, onReplace }) {
                       setReload(n => n + 1);
                     } catch (err) { setNotice(err.message); }
                     finally { setWorking(null); }
-                  }}>{working === item.id ? 'Finding image...' : 'Replace image'}</button>}
+                  }}>{working === item.id ? 'Finding image...' : item.url ? 'Replace image' : 'Find image'}</button>}
               </div>
             ))}
-            {visible < report.mismatches.length && <button className="text-sm" onClick={() => setVisible(n => n + 12)}>Show more</button>}
+            {visible < articles.length && <button className="text-sm" onClick={() => setVisible(n => n + 12)}>Show more</button>}
           </details>
-        )}
+        ))}
         {!items.length && <p className="text-sm">{filter ? 'No reused images found.' : 'No published images.'}</p>}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {items.map(m => (

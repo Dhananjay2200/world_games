@@ -84,9 +84,12 @@ async def run(args):
                     mismatches.append(article.id)
     ids = [i for group in report["items"] for i in group["ids"][1:]] + report["missing"]
     candidates = set(ids + mismatches)
+    if args.missing_only:
+        candidates = set(report["missing"])
     if args.ids:
         candidates.intersection_update(args.ids)
-    batch = sorted(i for i in candidates if i > args.after_id)[:args.limit]
+    batch = sorted((i for i in candidates if i > args.after_id and
+                    (args.before_id is None or i < args.before_id)), reverse=args.newest)[:args.limit]
     if args.mismatches:
         print("Possible caption mismatches:", len(mismatches))
         print("Review these IDs:", [i for i in batch if i in mismatches])
@@ -100,7 +103,7 @@ async def run(args):
         print(article_id, "replaced" if changed else "unchanged", flush=True)
         await asyncio.sleep(1)
     if batch:
-        print("Continue with --after-id", batch[-1])
+        print("Continue with --newest --before-id" if args.newest else "Continue with --after-id", batch[-1])
 
 
 if __name__ == "__main__":
@@ -108,6 +111,9 @@ if __name__ == "__main__":
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--backfill", action="store_true", help="With --apply, fingerprint legacy photos first")
     parser.add_argument("--mismatches", action="store_true", help="Also review unmatched image captions")
+    parser.add_argument("--missing-only", action="store_true", help="Only fill empty image slots")
+    parser.add_argument("--newest", action="store_true", help="Start with highest article IDs")
+    parser.add_argument("--before-id", type=int)
     parser.add_argument("--ids", type=int, nargs="+", help="Limit to reviewed article IDs")
     parser.add_argument("--after-id", type=int, default=0)
     parser.add_argument("--limit", type=int, default=10)

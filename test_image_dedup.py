@@ -20,6 +20,23 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
         self.second = {"image_url": "https://images.unsplash.com/photo-2", "image_hash": "b"*32,
                        "attribution": "artist", "license": "CC0", "caption": "Basketball"}
 
+    @patch("app.services.image_service._openverse_retry_at", 0.0)
+    async def test_openverse_cooldown_shared_between_searches(self):
+        async def empty(*args):
+            if False:
+                yield {}
+        calls = []
+        def throttled(request):
+            calls.append(request.url)
+            return httpx.Response(429, headers={"Retry-After": "90"})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(throttled)) as client:
+            for _ in range(2):
+                service = ImageService()
+                service.steam_store = service.wikipedia_images = service.unsplash = empty
+                service.pexels = service.commons = empty
+                await service._choose(client, "Basketball", "Basketball finals", ImageIndex())
+        self.assertEqual(len(calls), 1)
+
     def publish(self, image):
         with self.session() as db:
             article = PublisherService(db).save_and_publish_article(
@@ -191,7 +208,7 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
 
         def respond(request):
             body = json.loads(request.content)
-            self.assertTrue(request.url.path.endswith("/flux.3-image-klein"))
+            self.assertTrue(request.url.path.endswith("/flux.2-klein-4b"))
             self.assertEqual(body["height"], 1024)
             self.assertIn("PUBG", body["prompt"])
             self.assertIn("qualification spots", body["prompt"])

@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
     NVIDIA_MODEL_NAME: str = "nvidia/nemotron-3.5-bolt-e4b"
     NVIDIA_FALLBACK_MODEL: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
-    NVIDIA_IMAGE_MODEL: str = "black-forest-labs/flux.3-image-klein"
+    NVIDIA_IMAGE_MODEL: str = "black-forest-labs/flux.2-klein-4b"
     AWS_L4_IMAGE_ENDPOINT: str = ""
     GROQ_API_KEY: str = ""
     LLM_TEMPERATURE: float = 0.7

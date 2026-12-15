@@ -103,6 +103,7 @@ def image_report(db, *, review=False):
     index = ImageIndex()
     groups = {}
     missing = []
+    missing_articles = []
     total = 0
     hashed = 0
     from app.services.image_service import matches_article
@@ -116,6 +117,8 @@ def image_report(db, *, review=False):
         total += 1
         if not url:
             missing.append(article_id)
+            if review:
+                missing_articles.append({"id": article_id, "title": title})
             continue
         if (review and license_name != "AI-generated illustration"
                 and not matches_article(child or topic or "", title, caption)):
@@ -126,6 +129,6 @@ def image_report(db, *, review=False):
                                        "license": license_name, "ids": []})
         group["ids"].append(article_id)
     items = sorted(groups.values(), key=lambda g: len(g["ids"]), reverse=True)
-    return {"mismatches": mismatches, "total": total, "hashed": hashed, "missing": missing, "items": items,
+    return {"missing_articles": missing_articles, "mismatches": mismatches, "total": total, "hashed": hashed, "missing": missing, "items": items,
             "reused": sum(len(g["ids"]) > 1 for g in items),
             "duplicates": total - len(missing) - len(items)}

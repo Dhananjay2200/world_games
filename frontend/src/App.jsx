@@ -368,8 +368,10 @@ export default function App() {
     Boolean(appliedSearch);
 
   const localizedArticles = articles.map(localize);
-  const featuredArticle = localizedArticles[0] || null;
-  const homeGridArticles = localizedArticles.slice(1, 13);
+  const frontPage = localizedArticles.slice(0, 13);
+  const featuredArticle = frontPage.find(article => article.primary_image_url || article.image_url || article.image)
+    || frontPage[0] || null;
+  const homeGridArticles = frontPage.filter(article => article !== featuredArticle);
   const playbookCount =
     stats?.total_playbooks ??
     stats?.published_playbooks ??

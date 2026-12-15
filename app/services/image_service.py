@@ -4,6 +4,7 @@ import base64
 from html import unescape
 from io import BytesIO
 import os
+import time
 import re
 from urllib.parse import urlsplit
 import uuid
@@ -150,6 +151,10 @@ async def photo_hash(client, url):
         return await asyncio.to_thread(fingerprint, data)
     except (httpx.HTTPError, ValueError, OSError, SyntaxError, Image.DecompressionBombError):
         return None
+
+
+# WordPress and Flickr searches share the same Openverse API quota.
+_openverse_retry_at = 0.0
 
 
 class ImageService:
@@ -359,6 +364,7 @@ class ImageService:
                 "attribution": image["attribution"][:500]}
 
     async def _choose(self, client, topic, headline, used, category=None):
+        global _openverse_retry_at
         tried = set()
         providers = (self.steam_store, self.wikipedia_images, self.unsplash, self.pexels,
                      self.commons, self.wordpress, self.openverse)
@@ -369,6 +375,9 @@ class ImageService:
             providers = (self.unsplash, self.commons, self.pexels, self.wordpress, self.openverse)
         for term, subject, offset in queries(topic, headline, category=category):
             for provider in providers:
+                openverse = provider in (self.wordpress, self.openverse)
+                if openverse and time.monotonic() < _openverse_retry_at:
+                    continue
                 try:
                     async for image in provider(client, term, offset):
                         if not related(term, subject, image["title"]):
@@ -384,6 +393,12 @@ class ImageService:
                             continue
                         return await self._selected(client, image, digest)
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError) as exc:
+                    if (openverse and isinstance(exc, httpx.HTTPStatusError)
+                            and exc.response.status_code == 429 and exc.request.url.host == "api.openverse.org"):
+                        retry = exc.response.headers.get("Retry-After", "")
+                        seconds = max(1, int(retry)) if retry.isdecimal() and len(retry) <= 8 else 300
+                        _openverse_retry_at = time.monotonic() + seconds
+                        logger.warning("Openverse rate limit, pausing both searches for %s seconds", seconds)
                     if provider == self.unsplash:
                         self._skip_unsplash = True
                         status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -434,8 +449,8 @@ class ImageService:
 
         nvidia_key = (settings.NVIDIA_API_KEY or "").strip()
         image_model = (settings.NVIDIA_IMAGE_MODEL or "").strip()
-        if image_model == "black-forest-labs/flux-3-image-klein":
-            image_model = "black-forest-labs/flux.3-image-klein"
+        if image_model in {"black-forest-labs/flux-3-image-klein", "black-forest-labs/flux.3-image-klein"}:
+            image_model = "black-forest-labs/flux.2-klein-4b"
         if nvidia_key and nvidia_key != "nvapi-placeholder" and image_model:
             try:
                 resp = await client.post(
@@ -454,7 +469,8 @@ class ImageService:
                     if b64:
                         raw_bytes = base64.b64decode(b64)
             except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
-                logger.warning("NVIDIA image generation failed: %s", type(exc).__name__)
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                logger.warning("NVIDIA image generation failed (%s): %s", image_model, status or type(exc).__name__)
 
         if raw_bytes is None and (settings.AWS_L4_IMAGE_ENDPOINT or "").strip():
             try:
