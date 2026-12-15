@@ -110,11 +110,11 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               />
             </button>
 
-            <p className="text-sm text-[var(--wg-muted)] leading-relaxed">
+            <p className="text-sm text-[var(--wg-muted)] leading-relaxed text-center">
               {labels.catalog}
             </p>
 
-            <div className="flex items-center justify-center md:justify-start gap-2.5">
+            <div className="w-full flex items-center justify-between gap-2">
               {resolvedSocials.map((s) => (
                 <a
                   key={s.name}
