@@ -166,7 +166,7 @@ def _member(db, username):
 
 
 TEAM_READ = {"inventory", "preview", "list_admin_comments", "image_usage", "ga4_report", "dedup_report"}
-TEAM_EDIT = {"change_articles", "replace_image", "save_categories", "trigger_workflow",
+TEAM_EDIT = {"change_articles", "replace_image", "save_categories", "trigger_workflow", "start_generation", "generation_status",
              "publish_single_article", "delete_article", "set_comment_visibility", "delete_admin_comment",
              "list_source_requests", "create_source_request", "send_sources_by_email", "reject_source_request"}
 

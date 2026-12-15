@@ -412,6 +412,35 @@ class EditorialTests(TestCase):
         payload["news_angle"] += " and qualifying rules"
         self.assertEqual(run()["status"], "DRAFT")
 
+    def test_background_generation(self):
+        from app.api.routes import workflow
+        from app.database.models import GenerationJob
+        self.enterContext(patch.object(workflow, "SessionLocal", self.session))
+        url = "/api/v1/workflow/jobs"
+        payload = {"name": "Chess", "mode": "draft"}
+        with patch.object(workflow, "_generate") as task:
+            first = self.client.post(url, json=payload)
+            self.assertEqual(first.status_code, 202)
+            job = first.json()["job_id"]
+            self.assertEqual(self.client.post(url, json=payload).json()["job_id"], job)
+            self.assertEqual(task.await_count, 1)
+            self.assertEqual(self.client.get(url + "/" + job).json()["status"], "running")
+            with self.session() as db:
+                db.get(GenerationJob, job).owner = "different-admin"
+                db.commit()
+            self.assertEqual(self.client.get(url + "/" + job).status_code, 404)
+        with patch.object(workflow, "run_single_game_workflow", return_value={
+                "status": "DRAFT", "published_article_id": 42, "article": {"title": "Test"}}) as run:
+            job = self.client.post(url, json=dict(payload, name="Go")).json()["job_id"]
+            status = self.client.get(url + "/" + job)
+            self.assertEqual(status.json()["workflow_result"]["published_article_id"], 42)
+            self.assertEqual(run.await_args.kwargs["publish_mode"], "draft")
+        with patch.object(workflow, "run_single_game_workflow", side_effect=RuntimeError("private")):
+            job = self.client.post(url, json=dict(payload, name="Go")).json()["job_id"]
+            status = self.client.get(url + "/" + job)
+            self.assertEqual(status.json()["status"], "failed")
+            self.assertNotIn("private", status.text)
+
     def test_generation_mode(self):
         with patch("app.api.routes.workflow.run_single_game_workflow", return_value={"status": "DRAFT"}) as run:
             response = self.client.post("/api/v1/workflow/run", json={"name": "Example", "mode": "draft"})

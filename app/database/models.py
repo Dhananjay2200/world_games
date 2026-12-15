@@ -155,3 +155,13 @@ class ArticleTranslation(Base):
     section = Column(String(8), primary_key=True)
     fingerprint = Column(String(64), nullable=False)
     payload = Column(Text, nullable=False)
+
+
+class GenerationJob(Base):
+    __tablename__ = "admin_generation_jobs"
+
+    id = Column(String(32), primary_key=True)
+    owner = Column(String(255), nullable=False)
+    active_key = Column(String(64), unique=True, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    result = Column(Text, nullable=True)

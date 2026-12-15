@@ -153,10 +153,28 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
 
   const generate = async ({ brief, category, mode = 'publish' } = {}) => {
     const news = inventory.categories?.find(c => c.name === category)?.cycleType === 'NEWS';
-    const data = await request('workflow/run', {
+    const { job_id } = await request('workflow/jobs', {
       name: news ? category : brief, category, mode,
       article_type: news ? 'NEWS' : 'PLAYBOOK', news_angle: news ? brief : undefined,
     });
+    if (!job_id) throw new Error('Could not confirm generation. Check Articles before retrying.');
+    let data;
+    let failures = 0;
+    const deadline = Date.now() + 32 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      try {
+        data = await request('workflow/jobs/' + job_id);
+        failures = 0;
+      } catch (error) {
+        if (error.message.includes('Session expired')) throw error;
+        if (++failures < 5) continue;
+        throw new Error('Lost connection to job ' + job_id + '. Check Articles before retrying.');
+      }
+      if (data.status !== 'running') break;
+    }
+    if (!data || data.status === 'running') throw new Error('Status timed out. Check Articles before retrying.');
+    if (data.status === 'failed') throw new Error(data.message);
     const run = data.workflow_result;
     if (run?.status === 'DUPLICATE_REJECTED') {
       throw new Error('This story already exists. Check Articles or use a different brief.');
