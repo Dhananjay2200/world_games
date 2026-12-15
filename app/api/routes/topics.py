@@ -49,11 +49,15 @@ def list_topics(
 
 @router.get("/taxonomy")
 def get_taxonomy(db: Session = Depends(get_db)):
-    """Returns supported global regions and game categories."""
+    """Returns supported global regions and merged game categories (new/custom first, existing preserved)."""
     from app.api.routes.editorial import categories
+    legacy_set = {c.casefold() for c in GAME_CATEGORIES}
+    menu_items = [item["name"] for item in categories(db) if item["showInMenu"]]
+    new_or_custom = [name for name in menu_items if name.casefold() not in legacy_set]
+    existing_legacy = [name for name in menu_items if name.casefold() in legacy_set]
     return {
         "regions": WORLD_REGIONS,
-        "categories": [item["name"] for item in categories(db) if item["showInMenu"]],
+        "categories": new_or_custom + existing_legacy,
     }
 
 

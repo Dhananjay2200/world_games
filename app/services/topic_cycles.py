@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
@@ -79,17 +80,39 @@ def _ist_today_start_utc() -> datetime:
 def publishing_categories(db):
     from app.services.discovery_service import GAME_CATEGORIES
     setting = db.query(SystemSetting).filter_by(key="editorial_categories").first()
-    rows = json.loads(setting.value) if setting else [
-        dict(id=f"category-{i}", name=name, showInMenu=True, isDefault=i == 0,
-             order=i, seoIntro="", dailySharePct=0)
-        for i, name in enumerate(GAME_CATEGORIES)
-    ]
+    if setting:
+        rows = json.loads(setting.value)
+    else:
+        rows = [
+            dict(id="core-"+topic["key"], name=topic["name"], showInMenu=True,
+                 isDefault=i == 0, order=i, seoIntro="", dailySharePct=0)
+            for i, topic in enumerate(WORLD_GAME_TOPICS)
+        ] + [
+            dict(id=f"category-{i}", name=name, showInMenu=True, isDefault=False,
+                 order=len(WORLD_GAME_TOPICS) + i, seoIntro="", dailySharePct=0)
+            for i, name in enumerate(GAME_CATEGORIES)
+        ]
     core = {t["name"].casefold(): t for t in WORLD_GAME_TOPICS}
     names = {row["name"].casefold() for row in rows}
     for name, topic in core.items():
         if name not in names:
             rows.append(dict(id="core-"+topic["key"], name=topic["name"], order=len(rows),
                              showInMenu=True, isDefault=False, seoIntro="", dailySharePct=0))
+            names.add(name)
+    # Also include any category present on published articles so nothing is hidden
+    pub_cats = (
+        db.query(GameArticle.category)
+        .filter(GameArticle.status == "PUBLISHED", GameArticle.category.isnot(None))
+        .distinct()
+        .all()
+    )
+    for (cat_name,) in pub_cats:
+        clean = (cat_name or "").strip()
+        if clean and clean.casefold() not in names:
+            slug = re.sub(r"[^a-z0-9]+", "-", clean.casefold()).strip("-") or "custom"
+            rows.append(dict(id=f"article-{slug}", name=clean, order=len(rows),
+                             showInMenu=True, isDefault=False, seoIntro="", dailySharePct=0))
+            names.add(clean.casefold())
     for row in rows:
         topic = core.get(row["name"].casefold())
         row.setdefault("inCycle", bool(topic))
