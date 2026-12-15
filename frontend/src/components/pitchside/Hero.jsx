@@ -114,7 +114,7 @@ export default function Hero({
                   style={{ backgroundColor: catTheme.pillBg, color: catTheme.pillText }}
                   className="px-3 py-1 rounded-[12px] text-xs font-bold"
                 >
-                  {catTheme.label}
+                  {labels.category(featuredArticle?.category, catTheme.label)}
                 </span>
               )}
             </div>
@@ -177,7 +177,7 @@ export default function Hero({
                 <div className="flex items-center justify-between text-xs font-semibold text-[#E6E8F0]/80">
                   <span className="inline-flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#A3E635]" />
-                    <span className="uppercase tracking-wider text-[#E6E8F0]">Arena Index</span>
+                    <span className="uppercase tracking-wider text-[#E6E8F0]">{labels.categories}</span>
                   </span>
                   <span className="tabular-nums px-2.5 py-1 rounded-[12px] bg-[#0B0E17]/70 border border-white/15">
                     {totalCount} Published
@@ -209,7 +209,7 @@ export default function Hero({
                 </div>
 
                 <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-[#8A91A8]">
-                  <span>Guides, releases, esports & global news</span>
+                  <span>{labels.catalog}</span>
                   <span className="font-semibold text-[#A3E635]">worldgame.in</span>
                 </div>
               </div>

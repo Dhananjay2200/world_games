@@ -218,31 +218,52 @@ class EditorialTests(TestCase):
         from app.database.models import GameArticle
         self.client.headers.pop("Authorization")
         path = "/api/v1/articles/id/1/translation/"
+        cards = "/api/v1/articles/translations/gu?ids=1"
         with patch.object(translation, "SessionLocal", self.session), patch.object(
-            translation, "_generate", side_effect=lambda model, lang, fields:
+            translation, "_generate", side_effect=lambda api_key, lang, fields:
                 {key: lang + value for key, value in fields.items()}
         ) as generate:
-            self.assertEqual(self.client.get(path+"en").status_code, 400)
-            self.assertEqual(self.client.get(path+"gu").status_code, 404)
-            generate.assert_not_called()
+            self.assertEqual(self.client.post(path+"en").status_code, 400)
+            self.assertEqual(self.client.post(path+"gu").status_code, 404)
             with self.session() as db:
                 db.get(GameArticle, 1).status = "PUBLISHED"
                 db.commit()
+            self.assertEqual(self.client.get(cards).json(), {})
+            generate.assert_not_called()
             for lang in translation.LANGUAGES:
-                card = self.client.get(path+lang).json()
-                self.assertEqual(card["title"], lang+"Story 0")
-                self.assertNotIn("content", card)
+                article = self.client.post(path+lang).json()
+                self.assertEqual(article["title"], lang+"Story 0")
+                self.assertEqual(article["content"], lang+"Article body")
+            self.assertEqual(self.client.get(cards).json(), {"1": {"title":"guStory 0"}})
+            self.client.post(path+"gu")
             self.assertEqual(generate.call_count, 14)
-            self.assertEqual(self.client.get(path+"gu?full=true").json()["content"], "guArticle body")
-            self.client.get(path+"gu?full=true")
-            self.assertEqual(generate.call_count, 15)
             with self.session() as db:
                 row = db.get(GameArticle, 1)
                 self.assertEqual(row.content, "Article body")
                 row.title = "New title"
                 db.commit()
-            self.assertEqual(self.client.get(path+"gu").json()["title"], "guNew title")
-            self.assertEqual(generate.call_count, 16)
+            self.assertEqual(self.client.get(cards).json(), {})
+            self.assertEqual(self.client.post(path+"gu").json()["title"], "guNew title")
+            self.assertEqual(generate.call_count, 15)
+            self.assertEqual(set(generate.call_args.args[2]), {"title"})
+
+    def test_translation_budget_and_markdown(self):
+        from app.services import translation
+        from fastapi import HTTPException
+        with patch.object(translation, "SessionLocal", self.session), patch.object(
+            translation, "get_settings"
+        ) as settings, patch.object(translation.httpx, "Client") as client:
+            settings.return_value.GOOGLE_TRANSLATE_MONTHLY_CHARS = 9
+            post = client.return_value.__enter__.return_value.post
+            post.return_value.json.return_value = {"data":{"translations":[
+                {"translatedText":"Hola"}, {"translatedText":"leer"}]}}
+            result = translation._generate("test", "es", {"content":"## Hello\n[read](https://example.org)"})
+            self.assertEqual(result["content"], "## Hola\n[leer](https://example.org)")
+            self.assertEqual(post.call_args.kwargs["json"]["q"], ["Hello", "read"])
+            with self.assertRaises(HTTPException) as exc:
+                translation._generate("test", "es", {"title":"Another"})
+            self.assertEqual(exc.exception.status_code, 429)
+            self.assertEqual(post.call_count, 1)
 
     def test_inventory_and_preview(self):
         result = self.client.get(self.url).json()

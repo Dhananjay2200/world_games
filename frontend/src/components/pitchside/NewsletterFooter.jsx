@@ -113,7 +113,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
             </button>
 
             <p className="text-sm text-[var(--wg-muted)] leading-relaxed">
-              Game news, releases, updates, playbooks, esports, Indian gaming, and global guides.
+              {labels.catalog}
             </p>
 
             <div className="flex items-center justify-center md:justify-start gap-2.5">
@@ -145,7 +145,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   onClick={() => onSelectCategory?.(cat)}
                   className="group cursor-pointer text-left text-sm font-medium text-[var(--wg-muted)] hover:text-[#7C3AED] dark:hover:text-[#A3E635] transition-all duration-200 hover:translate-x-1 inline-flex items-center justify-between gap-1 py-1"
                 >
-                  <span className="truncate">{shortenCategory(cat) || cat}</span>
+                  <span className="truncate">{labels.category(cat, shortenCategory(cat) || cat)}</span>
                   <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0" />
                 </button>
               ))}
@@ -154,7 +154,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                 onClick={onOpenAll}
                 className="col-span-2 mt-2 pt-2 border-t border-[var(--wg-border)] cursor-pointer text-center text-sm font-bold text-[#7C3AED] hover:underline inline-flex items-center justify-center gap-1"
               >
-                <span>All stories</span>
+                <span>{labels.catalog}</span>
                 <ArrowUpRight className="w-4 h-4" />
               </button>
             </div>

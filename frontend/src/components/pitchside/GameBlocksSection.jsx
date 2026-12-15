@@ -97,7 +97,7 @@ export default function GameBlocksSection({ articles = [], onSelectArticle, onQu
                 className="group text-left rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-4 hover:border-[#7C3AED] transition-colors cursor-pointer space-y-2"
               >
                 <span className="inline-block rounded-md bg-[#7C3AED]/15 px-2 py-0.5 text-[11px] font-bold text-[#7C3AED]">
-                  {platform === 'All' ? a.category || 'Esports' : platform}
+                  {platform === 'All' ? labels.category(a.category, a.category || 'Esports') : platform}
                 </span>
                 <p className="font-semibold text-sm text-[var(--wg-text)] line-clamp-2 group-hover:text-[#7C3AED]">
                   {a.title}

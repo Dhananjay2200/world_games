@@ -108,14 +108,14 @@ export default function CatalogGrid({
                         style={{ backgroundColor: catTheme.pillBg, color: catTheme.pillText }}
                         className="absolute top-3 right-3 px-2.5 py-1 rounded-[12px] text-[11px] font-bold tracking-wide shadow max-w-[160px] truncate"
                       >
-                        {catTheme.label}
+                        {labels.category(art.category, catTheme.label)}
                       </span>
                     </div>
 
                     <div className="p-5 space-y-2.5">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--wg-muted)]">
                         <span className="font-semibold text-[#7C3AED] truncate max-w-[180px]">
-                          {catTheme.label}
+                          {labels.category(art.category, catTheme.label)}
                         </span>
                         {art.origin_country && (
                           <>

@@ -141,8 +141,15 @@ async def get_article_by_id(article_id: int, request: Request):
     )
 
 
-@router.get("/id/{article_id}/translation/{language}")
-def translated_article(article_id: int, language: str, response: Response, full: bool = False):
+@router.get("/translations/{language}")
+def translated_cards(language: str, response: Response, ids: list[int] = Query(..., max_length=100)):
+    from app.services.translation import cached_cards
+    response.headers["Cache-Control"] = "no-store"
+    return cached_cards(ids, language)
+
+
+@router.post("/id/{article_id}/translation/{language}")
+def translated_article(article_id: int, language: str, response: Response):
     from app.services.translation import translate_article
     response.headers["Cache-Control"] = "no-store"
-    return translate_article(article_id, language, full)
+    return translate_article(article_id, language)

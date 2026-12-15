@@ -37,9 +37,48 @@ const sections = {
   ar: 'المنصات والرياضات الإلكترونية|الإصدارات والتحديثات الجديدة|أدلة ونصائح|رائج في الهند|ألعاب حول العالم|استكشف المواضيع|روابط سريعة|تواصل معنا|إعدادات ملفات تعريف الارتباط|بريدك الإلكتروني|شارك في النقاش|اسمك',
 };
 const keys = 'name All PLAYBOOK NEWS categories regions search read catalog more home share login logout prev next waiting unavailable breaking guide genres platforms releases tips india world topics links contact cookies email discussion username'.split(' ');
+const categories = {
+  en: 'Game News|Releases|Updates|Guides & Tips|Esports|Indian Gaming|Game Profiles|Field & Team Ball Sports|Combat Sports & Martial Arts|Board, Tile & Strategy Games|Indigenous, Folk & Traditional Games|Racquet & Paddle Sports|Target & Precision Sports|Mind Sports & Tabletop Games|Winter & Ice Sports|Water & Aquatic Sports|Extreme & Adventure Sports|Esports & Competitive Digital Gaming|Athletic & Gymnastic Disciplines',
+  hi: 'खेल समाचार|नई रिलीज़|अपडेट|गाइड और सुझाव|ईस्पोर्ट्स|भारतीय गेमिंग|खेल परिचय|टीम खेल|मार्शल आर्ट|रणनीति खेल|पारंपरिक खेल|रैकेट खेल|निशानेबाज़ी|दिमागी खेल|शीतकालीन खेल|जल खेल|साहसिक खेल|ईस्पोर्ट्स|एथलेटिक्स',
+  gu: 'રમતના સમાચાર|નવી રિલીઝ|અપડેટ્સ|માર્ગદર્શિકા અને સૂચનો|ઈસ્પોર્ટ્સ|ભારતીય ગેમિંગ|રમત પરિચય|ટીમ રમતો|માર્શલ આર્ટ્સ|વ્યૂહરચનાની રમતો|પરંપરાગત રમતો|રેકેટ રમતો|નિશાનબાજી|બૌદ્ધિક રમતો|શિયાળુ રમતો|જળ રમતો|સાહસિક રમતો|ઈસ્પોર્ટ્સ|એથ્લેટિક્સ',
+  mr: 'खेळांच्या बातम्या|नवीन प्रकाशने|अपडेट्स|मार्गदर्शिका व टिप्स|ईस्पोर्ट्स|भारतीय गेमिंग|खेळ परिचय|सांघिक खेळ|मार्शल आर्ट्स|रणनीतीचे खेळ|पारंपरिक खेळ|रॅकेट खेळ|नेमबाजी|बौद्धिक खेळ|हिवाळी खेळ|जल क्रीडा|साहसी खेळ|ईस्पोर्ट्स|मैदानी खेळ',
+  bn: 'খেলার খবর|নতুন রিলিজ|আপডেট|গাইড ও পরামর্শ|ইস্পোর্টস|ভারতীয় গেমিং|খেলার পরিচয়|দলীয় খেলা|মার্শাল আর্ট|কৌশলের খেলা|ঐতিহ্যবাহী খেলা|র‍্যাকেট খেলা|লক্ষ্যভেদ|বুদ্ধির খেলা|শীতকালীন খেলা|জলক্রীড়া|দুঃসাহসিক খেলা|ইস্পোর্টস|অ্যাথলেটিক্স',
+  ta: 'விளையாட்டுச் செய்திகள்|வெளியீடுகள்|புதுப்பிப்புகள்|வழிகாட்டிகள்|மின்னணு விளையாட்டுகள்|இந்திய விளையாட்டுகள்|விளையாட்டு அறிமுகம்|குழு விளையாட்டுகள்|தற்காப்புக் கலை|உத்தி விளையாட்டுகள்|பாரம்பரிய விளையாட்டுகள்|மட்டை விளையாட்டுகள்|இலக்கு விளையாட்டுகள்|அறிவு விளையாட்டுகள்|குளிர்கால விளையாட்டுகள்|நீர் விளையாட்டுகள்|சாகச விளையாட்டுகள்|மின்னணு விளையாட்டுகள்|தடகளம்',
+  te: 'క్రీడా వార్తలు|విడుదలలు|నవీకరణలు|మార్గదర్శకాలు|ఈస్పోర్ట్స్|భారతీయ గేమింగ్|ఆటల పరిచయం|జట్టు ఆటలు|యుద్ధ కళలు|వ్యూహాత్మక ఆటలు|సాంప్రదాయ ఆటలు|రాకెట్ ఆటలు|లక్ష్య క్రీడలు|మేధో ఆటలు|శీతాకాల ఆటలు|జల క్రీడలు|సాహస క్రీడలు|ఈస్పోర్ట్స్|అథ్లెటిక్స్',
+  kn: 'ಕ್ರೀಡಾ ಸುದ್ದಿ|ಬಿಡುಗಡೆಗಳು|ನವೀಕರಣಗಳು|ಮಾರ್ಗದರ್ಶಿಗಳು|ಇಸ್ಪೋರ್ಟ್ಸ್|ಭಾರತೀಯ ಗೇಮಿಂಗ್|ಆಟದ ಪರಿಚಯ|ತಂಡದ ಆಟಗಳು|ಸಮರ ಕಲೆಗಳು|ತಂತ್ರದ ಆಟಗಳು|ಸಾಂಪ್ರದಾಯಿಕ ಆಟಗಳು|ರಾಕೆಟ್ ಆಟಗಳು|ಗುರಿ ಆಟಗಳು|ಬುದ್ಧಿಯ ಆಟಗಳು|ಚಳಿಗಾಲದ ಆಟಗಳು|ಜಲ ಕ್ರೀಡೆಗಳು|ಸಾಹಸ ಕ್ರೀಡೆಗಳು|ಇಸ್ಪೋರ್ಟ್ಸ್|ಅಥ್ಲೆಟಿಕ್ಸ್',
+  ml: 'കായിക വാർത്തകൾ|റിലീസുകൾ|അപ്ഡേറ്റുകൾ|ഗൈഡുകൾ|ഇസ്‌പോർട്‌സ്|ഇന്ത്യൻ ഗെയിമിംഗ്|കളികളുടെ പരിചയം|ടീം കളികൾ|ആയോധനകല|തന്ത്രപരമായ കളികൾ|പരമ്പരാഗത കളികൾ|റാക്കറ്റ് കളികൾ|ലക്ഷ്യ കായികം|ബുദ്ധി കളികൾ|ശീതകാല കളികൾ|ജല കായികം|സാഹസിക കളികൾ|ഇസ്‌പോർട്‌സ്|അത്‌ലറ്റിക്സ്',
+  pa: 'ਖੇਡ ਖ਼ਬਰਾਂ|ਨਵੀਆਂ ਰਿਲੀਜ਼ਾਂ|ਅੱਪਡੇਟ|ਗਾਈਡਾਂ ਤੇ ਸੁਝਾਅ|ਈਸਪੋਰਟਸ|ਭਾਰਤੀ ਗੇਮਿੰਗ|ਖੇਡ ਜਾਣਕਾਰੀ|ਟੀਮ ਖੇਡਾਂ|ਮਾਰਸ਼ਲ ਆਰਟਸ|ਰਣਨੀਤੀ ਖੇਡਾਂ|ਰਵਾਇਤੀ ਖੇਡਾਂ|ਰੈਕੇਟ ਖੇਡਾਂ|ਨਿਸ਼ਾਨੇਬਾਜ਼ੀ|ਦਿਮਾਗੀ ਖੇਡਾਂ|ਸਰਦੀਆਂ ਦੀਆਂ ਖੇਡਾਂ|ਜਲ ਖੇਡਾਂ|ਸਾਹਸੀ ਖੇਡਾਂ|ਈਸਪੋਰਟਸ|ਐਥਲੈਟਿਕਸ',
+  ur: 'کھیلوں کی خبریں|نئی ریلیز|اپ ڈیٹس|رہنما اور تجاویز|ای اسپورٹس|بھارتی گیمنگ|کھیلوں کا تعارف|ٹیم کھیل|مارشل آرٹس|حکمت عملی کے کھیل|روایتی کھیل|ریکیٹ کھیل|نشانہ بازی|ذہنی کھیل|سرمائی کھیل|آبی کھیل|مہم جوئی|ای اسپورٹس|ایتھلیٹکس',
+  es: 'Noticias|Lanzamientos|Actualizaciones|Guías y consejos|Esports|Juegos en India|Perfiles de juegos|En equipo|Artes marciales|Estrategia|Tradicionales|Raqueta|Precisión|Juegos mentales|Invierno|Acuáticos|Aventura|Esports|Atletismo',
+  fr: 'Actualités|Sorties|Mises à jour|Guides et conseils|Esport|Jeux en Inde|Fiches de jeux|Sports collectifs|Arts martiaux|Stratégie|Jeux traditionnels|Raquette|Précision|Jeux de réflexion|Hiver|Sports aquatiques|Aventure|Esport|Athlétisme',
+  de: 'Spielenachrichten|Neuerscheinungen|Updates|Tipps und Leitfäden|E-Sport|Spiele in Indien|Spielprofile|Teamsport|Kampfsport|Strategiespiele|Traditionelle Spiele|Rückschlagspiele|Präzisionssport|Denksport|Wintersport|Wassersport|Abenteuer|E-Sport|Leichtathletik',
+  ar: 'أخبار الألعاب|الإصدارات|التحديثات|أدلة ونصائح|الرياضات الإلكترونية|الألعاب الهندية|ملفات الألعاب|ألعاب جماعية|فنون قتالية|ألعاب استراتيجية|ألعاب تقليدية|رياضات المضرب|رياضات الدقة|ألعاب ذهنية|رياضات شتوية|رياضات مائية|رياضات المغامرة|الرياضات الإلكترونية|ألعاب القوى',
+};
+
+const quotaMessages = {
+  en: 'Translation limit reached. Showing the English article.',
+  hi: 'अनुवाद की सीमा पूरी हो गई है। लेख अंग्रेज़ी में दिखाया जा रहा है।',
+  gu: 'અનુવાદની મર્યાદા પૂરી થઈ ગઈ છે. લેખ અંગ્રેજીમાં બતાવવામાં આવી રહ્યો છે.',
+  mr: 'भाषांतराची मर्यादा संपली आहे. लेख इंग्रजीत दाखवला जात आहे.',
+  bn: 'অনুবাদের সীমা শেষ হয়েছে। লেখাটি ইংরেজিতে দেখানো হচ্ছে।',
+  ta: 'மொழிபெயர்ப்பு வரம்பு முடிந்தது. கட்டுரை ஆங்கிலத்தில் காட்டப்படுகிறது.',
+  te: 'అనువాద పరిమితి ముగిసింది. కథనం ఆంగ్లంలో చూపబడుతోంది.',
+  kn: 'ಅನುವಾದದ ಮಿತಿ ಮುಗಿದಿದೆ. ಲೇಖನವನ್ನು ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ತೋರಿಸಲಾಗುತ್ತಿದೆ.',
+  ml: 'പരിഭാഷയുടെ പരിധി തീർന്നു. ലേഖനം ഇംഗ്ലീഷിൽ കാണിക്കുന്നു.',
+  pa: 'ਅਨੁਵਾਦ ਦੀ ਸੀਮਾ ਖ਼ਤਮ ਹੋ ਗਈ ਹੈ। ਲੇਖ ਅੰਗਰੇਜ਼ੀ ਵਿੱਚ ਦਿਖਾਇਆ ਜਾ ਰਿਹਾ ਹੈ।',
+  ur: 'ترجمے کی حد پوری ہو گئی ہے۔ مضمون انگریزی میں دکھایا جا رہا ہے۔',
+  es: 'Se alcanzó el límite de traducción. El artículo se muestra en inglés.',
+  fr: 'Limite de traduction atteinte. L’article est affiché en anglais.',
+  de: 'Übersetzungslimit erreicht. Der Artikel wird auf Englisch angezeigt.',
+  ar: 'تم بلوغ حد الترجمة. يُعرض المقال باللغة الإنجليزية.',
+};
 export const languages = Object.fromEntries(Object.entries(rows).map(([code, row]) => {
   const values = (row + '|' + sections[code]).split('|');
-  return [code, Object.fromEntries(keys.map((key, i) => [key, values[i]]))];
+  const names = categories[code].split('|');
+  const labels = Object.fromEntries(keys.map((key, i) => [key, values[i]]));
+  labels.quota = quotaMessages[code];
+  labels.category = (name, fallback) => code === 'en' ? fallback : names[categories.en.split('|').indexOf(name)] || fallback;
+  return [code, labels];
 }));
 export const LanguageContext = createContext('en');
 export const useLabels = () => languages[useContext(LanguageContext)];

@@ -365,7 +365,7 @@ export default function App() {
   const catalogHeading = isFiltered
     ? [
         selectedType === 'PLAYBOOK' ? labels.PLAYBOOK : selectedType === 'NEWS' ? labels.breaking : null,
-        selectedCategory !== 'All' ? shortenCategory(selectedCategory) : null,
+        selectedCategory !== 'All' ? labels.category(selectedCategory, shortenCategory(selectedCategory)) : null,
         selectedRegion !== 'All' ? selectedRegion : null,
         appliedSearch ? `"${appliedSearch}"` : null,
       ]

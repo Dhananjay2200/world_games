@@ -286,7 +286,7 @@ export default function Navbar({
               triggerClass="min-h-[42px] px-2.5 max-w-[185px] sm:text-sm"
               options={[
                 { value: 'All', label: labels.categories },
-                ...categories.map((cat) => ({ value: cat, label: shortenCategory(cat) })),
+                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, shortenCategory(cat)) })),
               ]}
             />
 
@@ -471,7 +471,7 @@ export default function Navbar({
               triggerClass="w-full min-h-[40px] px-2.5"
               options={[
                 { value: 'All', label: labels.categories },
-                ...categories.map((cat) => ({ value: cat, label: shortenCategory(cat) })),
+                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, shortenCategory(cat)) })),
               ]}
             />
 
