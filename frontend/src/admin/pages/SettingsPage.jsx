@@ -21,6 +21,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
   const [loadError, setLoadError] = useState('');
   const [testEmail, setTestEmail] = useState('');
   const [toast, setToast] = useState('');
+  const [uploading, setUploading] = useState(0);
   const [saving, setSaving] = useState(false);
 
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
@@ -64,9 +65,24 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
     }));
   };
 
+  const changeAdImage = (key, value) => {
+    setToast('');
+    setSettings(prev => ({
+      ...prev,
+      ads: { ...prev.ads, [key + 'ImageUrl']: value, [key + 'Slot']: Boolean(value.trim()) },
+    }));
+  };
+
   const handleSave = async () => {
     if (!settings) return;
     setToast('');
+    const missing = ['header', 'inArticle', 'sidebar', 'footer'].find(key =>
+      settings.ads[key + 'Slot'] && !settings.ads[key + 'ImageUrl']?.trim());
+    if (missing) {
+      setTab('ads');
+      setToast('Add a photo or disable the empty ad slot before saving.');
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(apiUrl('/api/v1/admin-ops/settings'), {
@@ -103,6 +119,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
   const handleAdImageUpload = async (slotKey, file) => {
     if (!file) return;
+    setUploading(count => count + 1);
     try {
       const res = await fetch(apiUrl('/api/v1/admin-ops/settings/ad-image'), {
         method: 'POST',
@@ -122,6 +139,8 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
       setToast('Ad photo uploaded & slot enabled. Click Save Changes to publish it.');
     } catch (err) {
       setToast(err?.message || 'Could not upload ad photo.');
+    } finally {
+      setUploading(count => count - 1);
     }
   };
 
@@ -196,8 +215,8 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
           <h1 className="font-display text-2xl font-bold">Platform Settings</h1>
           <p className="text-xs text-[var(--wg-muted)]">General, Publishing, Hero, Languages, Integrations, Notifications & Ads</p>
         </div>
-        <button type="button" disabled={saving} onClick={handleSave} className="inline-flex items-center gap-2 h-10 px-4 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">
-          <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Changes'}
+        <button type="button" disabled={saving || uploading > 0} onClick={handleSave} className="inline-flex items-center gap-2 h-10 px-4 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">
+          <Save className="w-3.5 h-3.5" /> {uploading ? 'Uploading...' : saving ? 'Saving...' : 'Save Changes'}
         </button>
       </div>
 
@@ -230,7 +249,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
           languages: 'The indexing preference is saved for reference. Manage crawler access in Integrations.',
           integrations: 'Provider badges show configuration. Use Dashboard for live checks. Clarity ID is saved for reference.',
           notifications: 'Alert preferences are saved for reference. Automatic alert emails are not connected. Sending a newsletter contacts active subscribers.',
-          ads: 'Header, article and footer slots are connected. Sidebar and ads.txt are saved for reference.',
+          ads: 'Header and footer appear across the site. Article ads appear before comments. Sidebar ads appear beside articles or below them on mobile. Adding an image enables the slot. Click Save Changes to publish. ads.txt is stored only.',
         }[tab]}</p>
         {tab === 'general' && (
           <>
@@ -351,10 +370,14 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
                 { key: 'footer', label: 'Footer Ad Slot' },
               ].map((slot) => {
                 const imgUrl = settings.ads[`${slot.key}ImageUrl`] || '';
+                const enabled = settings.ads[slot.key + "Slot"];
                 const targetUrl = settings.ads[`${slot.key}TargetUrl`] || '';
                 return (
                   <div key={slot.key} className="rounded-[12px] border border-[var(--wg-border)] p-4 space-y-3 bg-[var(--wg-input-bg)]/40">
                     <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-[var(--wg-muted)]">
+                        {!enabled ? (imgUrl.trim() ? 'Off - turn on to display' : 'Off') : imgUrl.trim() ? 'Enabled' : 'Image required'}
+                      </span>
                       <Toggle label={slot.label} checked={settings.ads[`${slot.key}Slot`]} onChange={(v) => update('ads', `${slot.key}Slot`, v)} />
                       <div className="flex items-center gap-2">
                         <label className="px-3 py-1.5 rounded-[10px] bg-[#7C3AED] text-white text-[11px] font-bold cursor-pointer">
@@ -392,7 +415,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
                     >
                       {imgUrl ? (
                         <div className="flex items-center gap-3 w-full justify-between">
-                          <img src={imgUrl.startsWith('/') ? apiUrl(imgUrl) : imgUrl} alt={`${slot.label} preview`} className="max-h-20 rounded-[8px] border border-[var(--wg-border)] object-contain" />
+                          <img src={imgUrl.startsWith('/api/') ? apiUrl(imgUrl) : imgUrl} alt={`${slot.label} preview`} className="max-h-20 rounded-[8px] border border-[var(--wg-border)] object-contain" />
                           <div className="flex items-center gap-2 shrink-0">
                             <label className="px-3 py-1.5 rounded-[8px] bg-[#7C3AED] text-white text-[11px] font-bold cursor-pointer">
                               Change Photo
@@ -409,7 +432,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
                             </label>
                             <button
                               type="button"
-                              onClick={() => update('ads', `${slot.key}ImageUrl`, '')}
+                              onClick={() => changeAdImage(slot.key, '')}
                               className="px-3 py-1.5 rounded-[8px] border border-[var(--wg-border)] text-[11px] font-semibold text-rose-400 cursor-pointer"
                             >
                               Remove
@@ -433,7 +456,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <Field label="Ad Photo URL" value={imgUrl} onChange={(v) => update('ads', `${slot.key}ImageUrl`, v)} />
+                      <Field label="Ad Photo URL" value={imgUrl} onChange={(v) => changeAdImage(slot.key, v)} />
                       <Field label="Click Link URL (optional)" value={targetUrl} onChange={(v) => update('ads', `${slot.key}TargetUrl`, v)} />
                     </div>
                   </div>

@@ -12,7 +12,7 @@ Use a local or staging site. Record the current settings, change one tab at a ti
 | Languages | Enable menu limit and select Hindi and Gujarati | Header offers English, Hindi and Gujarati. Turn the limit off to show all 15. This checks navigation labels without requiring article translation. Indexing is a stored preference. |
 | Integrations | Keep the real GA4 ID. Try invalid ID `wrong` on staging | Save fails. Reload to recover the original ID. SMTP Test sends mail, so use only your own inbox if testing it. Clarity is stored only. |
 | Notifications | `qa@example.com`, threshold `2`, both alerts off | Values persist. An invalid address is rejected. Automatic alerts are not wired. Do not send a newsletter for this test. |
-| Ads | Header slot on, photo `/brand/logo-light.svg`, link `https://example.com/` | Header displays the logo and opens the test link. Disable the slot afterward. Sidebar and ads.txt are stored only. |
+| Ads | Header slot on, photo `/brand/logo-light.svg`, link `https://example.com/` | Header displays the logo and opens the test link. Disable the slot afterward. Repeat for the footer and both article slots. The sidebar appears below the article on mobile. ads.txt is stored only. |
 
 ## Publishing split
 

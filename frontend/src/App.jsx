@@ -26,7 +26,7 @@ import PrivacyPolicyPage from './components/PrivacyPolicyPage';
 import TrustPage from './components/TrustPage';
 import RequestSourcePage from './components/RequestSourcePage';
 import CookieConsentBanner from './components/CookieConsentBanner';
-import AdBanner from './components/AdBanner';
+import AdBanner, { AdsProvider } from './components/AdBanner';
 const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
@@ -381,6 +381,7 @@ export default function App() {
 
   return (
     <LanguageContext.Provider value={language}>
+      <AdsProvider>
     <div className="min-h-screen flex flex-col">
       <Navbar
         menuCodes={menuCodes}
@@ -443,7 +444,6 @@ export default function App() {
                 onBack={() => navigate('/')}
                 onSelectArticle={openStory}
               />
-              <AdBanner slot="inArticle" className="mt-6" />
             </Suspense>
           )}
         </main>
@@ -572,6 +572,7 @@ export default function App() {
         onSuccess={handleReaderLogin}
       />
     </div>
+      </AdsProvider>
     </LanguageContext.Provider>
   );
 }

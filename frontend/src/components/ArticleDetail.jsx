@@ -1,3 +1,4 @@
+import AdBanner from './AdBanner';
 import { useLabels } from '../languages';
 import ImageCredit from './ImageCredit';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -412,6 +413,8 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
           </ReactMarkdown>
         </div>
 
+        <AdBanner slot="inArticle" className="mt-6" />
+
         {/* Engagement Bar: Like, Share & Comments */}
         <section aria-label="Reader engagement" className="mt-10 pt-6 border-t border-[#232A38] space-y-8">
           <div className="flex flex-wrap items-center gap-3">
@@ -549,9 +552,10 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
         )}
       </article>
 
-      {/* Desktop Sticky Table of Contents */}
+      <div className="lg:sticky lg:top-24">
+      <AdBanner slot="sidebar" />
       {tocHeadings.length > 0 && (
-        <aside className="hidden lg:block lg:sticky lg:top-24 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4 space-y-2.5">
+        <aside className="hidden lg:block rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-4 space-y-2.5">
           <h2 className="font-display text-xs font-bold flex items-center gap-1.5 text-[#7C3AED]">
             <List className="w-3.5 h-3.5" /> On This Page
           </h2>
@@ -573,6 +577,8 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
           </ul>
         </aside>
       )}
+      </div>
+
       </div>
 
       {/* Related Stories Section */}
