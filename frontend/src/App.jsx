@@ -350,7 +350,7 @@ export default function App() {
     document.documentElement.lang = language;
     document.documentElement.dir = ['ar', 'ur'].includes(language) ? 'rtl' : 'ltr';
   }, [language]);
-  const { localize, message } = useTranslations(language, route, articles, activeArticle);
+  const { localize, message, retry } = useTranslations(language, route, articles, activeArticle);
 
   // Admin Console Route
   if (route.view === 'admin') {
@@ -441,7 +441,17 @@ export default function App() {
         onToggleTheme={toggleTheme}
       />
 
-      {message && <p role="status" className="text-center py-2 text-sm text-[var(--wg-muted)]">{labels[message]}</p>}
+      {message && <p role="status" className={route.view === 'article'
+        ? 'fixed bottom-5 left-1/2 -translate-x-1/2 z-40 w-max max-w-[90vw] rounded-xl bg-[#191d30] text-white px-4 py-3 text-center text-sm shadow-lg'
+        : 'text-center py-2 text-sm text-[var(--wg-muted)]'}>
+        {labels[message]}
+        {route.view === 'article' && message === 'unavailable' && (
+          <button type="button" className="ms-3 underline" onClick={() => {
+            prepareTranslation(language);
+            retry();
+          }}>↻ {labels.name}</button>
+        )}
+      </p>}
       <AdBanner slot="header" />
 
       {route.view === 'privacy' ? (

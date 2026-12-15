@@ -90,6 +90,7 @@ async function translateCards(items, language, signal, update) {
 
 export function useTranslations(language, route, articles, article) {
   const [state, setState] = useState({});
+  const [attempt, setAttempt] = useState(0);
   const full = route.view === 'article';
   const items = full ? (article && article.slug === route.slug ? [article] : [])
     : ['home', 'catalog'].includes(route.view) ? articles : [];
@@ -112,7 +113,9 @@ export function useTranslations(language, route, articles, article) {
           return;
         }
         const path = '/api/v1/articles/id/' + article.id + '/translation/' + language;
-        for (let i = 0; i < 6 && !signal.aborted; i++) {
+        // Another reader may still be translating a long article.
+        const deadline = Date.now() + 60000;
+        for (let i = 0; !signal.aborted && Date.now() < deadline; i++) {
           const response = await fetch(apiUrl(path), { method: 'POST', signal });
           if (response.status === 422) {
             update({}, 'unsupported');
@@ -123,7 +126,7 @@ export function useTranslations(language, route, articles, article) {
             return;
           }
           if (response.status === 409) {
-            await new Promise(resolve => setTimeout(resolve, 2000));
+            await new Promise(resolve => setTimeout(resolve, Math.min(5000, 1000 * (i + 1))));
             continue;
           }
           if (!response.ok) throw new Error();
@@ -143,9 +146,9 @@ export function useTranslations(language, route, articles, article) {
     }
     const timer = setTimeout(load, full ? 300 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [key]);
+  }, [key, attempt]);
   const current = state.key === key ? state : {};
   const localize = item => item && current.translations?.[item.id]
     ? { ...item, ...current.translations[item.id] } : item;
-  return { localize, message: current.message };
+  return { localize, message: current.message, retry: () => setAttempt(n => n + 1) };
 }
