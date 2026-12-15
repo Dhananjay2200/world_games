@@ -2,6 +2,7 @@
 Admin Authentication Route using JWT + 3-attempt / 2-minute brute-force lockout.
 """
 
+import hashlib
 import json
 import secrets
 import threading
@@ -118,6 +119,10 @@ class LoginRequest(BaseModel):
     code: str = ""
 
 
+class AuthenticatorStep(BaseModel):
+    status: str = "totp_required"
+
+
 class TokenResponse(BaseModel):
     access_role: str = "Owner"
     access_token: str
@@ -135,15 +140,21 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def team_password(settings, email):
-    try:
-        passwords = json.loads(settings.ADMIN_TEAM_PASSWORDS)
-    except (ValueError, TypeError):
-        return ""
-    value = passwords.get(email.lower()) if isinstance(passwords, dict) else None
-    if not isinstance(value, str) or not value.strip() or value.strip() == settings.ADMIN_PASSWORD.strip():
-        return ""
-    return value if list(passwords.values()).count(value) == 1 else ""
+def _consume_code(db, secret, code):
+    from app.api.routes.admin_ops import _generate_totp_code
+    if not secret or len(code) != 6 or not code.isascii() or not code.isdigit():
+        return False
+    now = int(time.time())
+    for offset in (0, -30, 30):
+        timestamp = now + offset
+        if secrets.compare_digest(_generate_totp_code(secret, timestamp), code):
+            result = db.execute(text("""
+                INSERT INTO admin_used_totp (identity_key, last_step) VALUES (:key, :step)
+                ON CONFLICT (identity_key) DO UPDATE SET last_step = excluded.last_step
+                WHERE admin_used_totp.last_step < excluded.last_step
+            """), {"key": hashlib.sha256(secret.encode()).hexdigest(), "step": timestamp // 30})
+            return result.rowcount == 1
+    return False
 
 
 def _member(db, username):
@@ -164,6 +175,8 @@ def require_admin(request: Request, token: str = Depends(oauth2_scheme)):
     settings = get_settings()
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        if payload.get("role") in ("admin", "team") and payload.get("mfa") is not True:
+            raise HTTPException(401, "Sign in with your authenticator.")
         if payload.get("role") == "team" and payload.get("sub"):
             from app.api.routes.admin_ops import _ensure_tables
             _ensure_tables()
@@ -171,8 +184,7 @@ def require_admin(request: Request, token: str = Depends(oauth2_scheme)):
                 member = _member(db, payload["sub"])
                 if (not member or member["revision"] != payload.get("revision")
                         or member["role"] != payload.get("access_role")
-                        or member["totp_enabled"] != payload.get("totp")
-                        or not team_password(settings, member["email"])):
+                        or not member["totp_enabled"]):
                     raise HTTPException(401, "Team access changed. Sign in again.")
                 endpoint = request.scope["endpoint"].__name__
                 if endpoint in TEAM_READ or (member["role"] == "Editor" and endpoint in TEAM_EDIT):
@@ -201,7 +213,7 @@ def get_lockout_status(request: Request):
     }
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse | AuthenticatorStep)
 def login(req: LoginRequest, request: Request):
     settings = get_settings()
     client_ip = _get_client_ip(request)
@@ -228,27 +240,32 @@ def login(req: LoginRequest, request: Request):
         )
 
     claims = None
-    if username.lower() == expected_user.lower():
-        if secrets.compare_digest(password.encode(), expected_pwd.encode()):
-            claims = {"sub": expected_user, "role": "admin", "access_role": "Owner"}
-    elif username and req.password:
-        from app.api.routes.admin_ops import _ensure_tables, _verify_totp_code
+    if username and secrets.compare_digest(password.encode(), expected_pwd.encode()):
+        from app.api.routes.admin_ops import _ensure_tables
         _ensure_tables()
+        owner = username.lower() == expected_user.lower()
         with SessionLocal() as db:
-            member = _member(db, username.lower())
-            expected = team_password(settings, member["email"]) if member else ""
-            if (expected and secrets.compare_digest(req.password.encode(), expected.encode())
-                    and (not member["totp_enabled"] or _verify_totp_code(member["totp_secret"], req.code))):
-                claims = {"sub": username.lower(), "role": "team", "access_role": member["role"],
-                          "revision": member["revision"], "totp": bool(member["totp_enabled"])}
-                db.execute(text("UPDATE admin_team_users SET last_active_at=CURRENT_TIMESTAMP WHERE id=:id"),
-                           {"id": member["id"]})
-                db.execute(text("""
-                    INSERT INTO admin_login_history (user_email, role, ip_address, method, success)
-                    VALUES (:email, :role, :ip, :method, TRUE)
-                """), {"email": member["email"], "role": member["role"], "ip": client_ip[:128],
-                       "method": "password + TOTP" if member["totp_enabled"] else "password"})
-                db.commit()
+            member = None if owner else _member(db, username.lower())
+            if owner or member:
+                secret = settings.ADMIN_TOTP_SECRET.strip().upper() if owner else member["totp_secret"]
+                if not secret or (member and not member["totp_enabled"]):
+                    raise HTTPException(403, "Authenticator setup required. Contact the owner.")
+                if not req.code:
+                    return AuthenticatorStep()
+                if _consume_code(db, secret, req.code.strip()):
+                    claims = {"sub": expected_user if owner else username.lower(), "mfa": True,
+                              "role": "admin" if owner else "team",
+                              "access_role": "Owner" if owner else member["role"]}
+                    if member:
+                        claims["revision"] = member["revision"]
+                        db.execute(text("UPDATE admin_team_users SET last_active_at=CURRENT_TIMESTAMP WHERE id=:id"),
+                                   {"id": member["id"]})
+                    db.execute(text("""
+                        INSERT INTO admin_login_history (user_email, role, ip_address, method, success)
+                        VALUES (:email, :role, :ip, 'password + TOTP', TRUE)
+                    """), {"email": expected_user if owner else member["email"],
+                           "role": claims["access_role"], "ip": client_ip[:128]})
+                    db.commit()
     if claims:
         _clear_failed_attempts(client_ip)
         token = create_access_token(claims)

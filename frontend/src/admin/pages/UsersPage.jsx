@@ -141,7 +141,7 @@ export default function UsersPage({ token = '' }) {
             <option value="Viewer">Viewer</option>
           </select>
           <button type="submit" className="w-full h-10 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">Add member</button>
-          <p className="text-xs text-[var(--wg-muted)]">Set a separate password for each email in ADMIN_TEAM_PASSWORDS on the server and restart the backend. No email is sent.</p>
+          <p className="text-xs text-[var(--wg-muted)]">All members use the shared server password. Enroll each member in Google Authenticator before sign-in. No email is sent.</p>
         </form>
 
         <div className="lg:col-span-2 space-y-6">
@@ -163,7 +163,7 @@ export default function UsersPage({ token = '' }) {
                       {u.username && u.name !== u.username && <p>{u.name}</p>}
                       {u.role !== 'Owner' && <>
                         <button type="button" className="underline mr-2" onClick={() => changeUsername(u)}>{u.username ? 'Change username' : 'Assign username'}</button>
-                        {u.username && <span className={u.login_ready ? 'text-green-500' : 'text-amber-500'}>{u.login_ready ? 'Login enabled' : 'Check server password'}</span>}
+                        {u.username && <span className={u.login_ready ? 'text-green-500' : 'text-amber-500'}>{u.login_ready ? 'Login enabled' : 'Setup required'}</span>}
                       </>}
                       <p className="text-[11px] text-[var(--wg-muted)]">{u.email}</p>
                     </td>
@@ -175,11 +175,11 @@ export default function UsersPage({ token = '' }) {
                       </select>
                     </td>
                     <td className="py-3.5 px-4">
-                      {u.role === 'Owner' ? 'Server login' : u.totp_enabled ? (
+                      {u.role === 'Owner' ? 'Server TOTP' : u.totp_enabled ? (
                         <span className="inline-flex items-center gap-1 text-[#A3E635] font-semibold"><ShieldCheck className="w-3.5 h-3.5" /> Active</span>
                       ) : (
                         <button type="button" onClick={() => openTotpSetup(u)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/15 text-amber-400 text-[11px] font-bold cursor-pointer">
-                          <KeyRound className="w-3 h-3" /> Enable TOTP
+                          <KeyRound className="w-3 h-3" /> Set up TOTP
                         </button>
                       )}
                     </td>

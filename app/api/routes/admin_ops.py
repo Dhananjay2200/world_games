@@ -91,6 +91,12 @@ def _ensure_tables() -> None:
                 revision VARCHAR(32) NOT NULL
             )
         """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS admin_used_totp (
+                identity_key VARCHAR(64) PRIMARY KEY,
+                last_step BIGINT NOT NULL
+            )
+        """))
         conn.execute(text(f"""
             CREATE TABLE IF NOT EXISTS admin_login_history (
                 id {identity} PRIMARY KEY,
@@ -788,9 +794,8 @@ def list_admin_users(_admin: str = Depends(require_admin)):
             SELECT id, user_email, role, ip_address, user_agent, method, success, created_at
             FROM admin_login_history ORDER BY id DESC LIMIT 50
         """)).mappings().all()
-        from app.api.routes.auth import team_password
         settings = get_settings()
-        members = [dict(u, login_ready=bool(u["username"] and team_password(settings, u["email"]))) for u in users]
+        members = [dict(u, login_ready=bool(u["username"] and u["totp_enabled"] and settings.ADMIN_PASSWORD)) for u in users]
         return {"users": members, "login_history": [dict(h) for h in history]}
     finally:
         db.close()
@@ -806,7 +811,7 @@ def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: 
         raise HTTPException(400, "Choose Editor or Viewer.")
     role = payload.role
     name = payload.name.strip() or payload.username.strip()
-    totp_required = role in ("Owner", "Editor")
+    totp_required = True
     secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
     db = SessionLocal()
     try:
@@ -841,7 +846,7 @@ def update_user_role(user_id: int, payload: UpdateRolePayload, _admin: str = Dep
     if payload.role not in ("Editor", "Viewer"):
         raise HTTPException(400, "Choose Editor or Viewer.")
     role = payload.role
-    totp_required = role in ("Owner", "Editor")
+    totp_required = True
     db = SessionLocal()
     try:
         row = db.execute(
@@ -865,7 +870,7 @@ def setup_user_totp(user_id: int, _admin: str = Depends(require_admin)):
     _ensure_tables()
     db = SessionLocal()
     try:
-        row = db.execute(text("SELECT id, email, totp_secret, totp_enabled FROM admin_team_users WHERE id = :id"), {"id": user_id}).mappings().first()
+        row = db.execute(text("SELECT id, email, totp_secret, totp_enabled FROM admin_team_users WHERE id = :id AND role != 'Owner'"), {"id": user_id}).mappings().first()
         if not row:
             raise HTTPException(status_code=404, detail="User not found")
         if row["totp_enabled"]:
@@ -884,7 +889,7 @@ def verify_user_totp(user_id: int, payload: VerifyTotpPayload, _admin: str = Dep
     _ensure_tables()
     db = SessionLocal()
     try:
-        row = db.execute(text("SELECT id, email, role, totp_secret FROM admin_team_users WHERE id = :id"), {"id": user_id}).mappings().first()
+        row = db.execute(text("SELECT id, email, role, totp_secret FROM admin_team_users WHERE id = :id AND role != 'Owner' AND totp_enabled = FALSE"), {"id": user_id}).mappings().first()
         if not row:
             raise HTTPException(status_code=404, detail="User not found")
         if not _verify_totp_code(row["totp_secret"], payload.code):

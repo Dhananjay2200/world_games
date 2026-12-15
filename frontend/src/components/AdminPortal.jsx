@@ -43,6 +43,8 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     return '';
   });
   const [username, setUsername] = useState('');
+  const [verifyStep, setVerifyStep] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [code, setCode] = useState('');
   const [accessRole, setAccessRole] = useState(() => localStorage.getItem('worldgames_admin_role') || 'Owner');
   const [password, setPassword] = useState('');
@@ -194,11 +196,18 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    if (lockSeconds > 0) return;
+    if (lockSeconds > 0 || signingIn) return;
+    setSigningIn(true);
     setAuthError('');
     try {
       const res = await loginAdmin(username.trim(), password, code.trim());
+      if (res?.status === 'totp_required') {
+        setVerifyStep(true);
+        setCode('');
+        return;
+      }
       if (res?.token) {
+        setVerifyStep(false);
         localStorage.setItem('worldgames_admin_token', res.token);
         localStorage.setItem('worldgames_admin_login_at', String(Date.now()));
         localStorage.setItem('worldgames_admin_role', res.access_role);
@@ -209,7 +218,10 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
       }
     } catch (err) {
       if (err?.retryAfter > 0) setLockSeconds(err.retryAfter);
+      setCode('');
       setAuthError(err?.message || 'Invalid credentials');
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -260,10 +272,11 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
           )}
 
           <form onSubmit={handleLogin} className="space-y-4">
+            {!verifyStep ? <fieldset disabled={signingIn} className="space-y-4">
             <input
               type="text"
               value={username}
-              disabled={lockSeconds > 0}
+              disabled={signingIn || lockSeconds > 0}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Assigned username" autoComplete="username"
               className="h-11 w-full rounded-[12px] border border-[#E6E8F0]/15 bg-[#0B0E17] px-3.5 text-sm outline-none"
@@ -272,22 +285,27 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
             <input
               type="password"
               value={password}
-              disabled={lockSeconds > 0}
+              disabled={signingIn || lockSeconds > 0}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password" autoComplete="current-password"
               className="h-11 w-full rounded-[12px] border border-[#E6E8F0]/15 bg-[#0B0E17] px-3.5 text-sm outline-none"
               required
             />
-            <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-              placeholder="Authenticator code (if enabled)" value={code}
+            </fieldset> : <>
+            <label htmlFor="login-code" className="block text-sm">Enter the six-digit Google Authenticator code for {username}.</label>
+            <input id="login-code" autoFocus required pattern="[0-9]{6}" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              placeholder="6-digit code" value={code}
               onChange={e => setCode(e.target.value)}
               className="h-11 w-full rounded-[12px] border border-[#E6E8F0]/15 bg-[#0B0E17] px-3.5 text-sm outline-none" />
+            <button type="button" disabled={signingIn} className="text-xs underline"
+              onClick={() => { setVerifyStep(false); setPassword(''); setCode(''); setAuthError(''); }}>Back to sign in</button>
+            </>}
             <button
               type="submit"
-              disabled={lockSeconds > 0}
+              disabled={signingIn || lockSeconds > 0}
               className="w-full h-11 rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              <Lock className="w-4 h-4" /> Sign In
+              <Lock className="w-4 h-4" /> {signingIn ? 'Checking...' : verifyStep ? 'Verify code' : 'Sign In'}
             </button>
           </form>
 

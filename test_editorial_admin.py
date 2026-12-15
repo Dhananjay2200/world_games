@@ -30,7 +30,7 @@ class EditorialTests(TestCase):
 
         self.enterContext(patch.dict(app.dependency_overrides, {get_db: database}))
         self.client = TestClient(app)
-        self.client.headers["Authorization"] = "Bearer " + create_access_token({"role": "admin", "sub": "test"})
+        self.client.headers["Authorization"] = "Bearer " + create_access_token({"role": "admin", "sub": "test", "mfa": True})
         self.root = "/api/v1/admin-ops/"
         self.url = self.root + "inventory"
         self.addCleanup(cache_service.invalidate)
@@ -134,12 +134,12 @@ class EditorialTests(TestCase):
 
     def test_owner_managed_sign_in(self):
         from app.api.routes import auth
-        import json
+        import time
         from secrets import token_urlsafe
-        owner, password = token_urlsafe(), token_urlsafe()
+        password = token_urlsafe()
         config = auth.get_settings().model_copy(update={
-            "ADMIN_USERNAME": "boss", "ADMIN_PASSWORD": owner,
-            "ADMIN_TEAM_PASSWORDS": json.dumps({"member@example.org": password})})
+            "ADMIN_USERNAME": "boss", "ADMIN_PASSWORD": password,
+            "ADMIN_TOTP_SECRET": "JBSWY3DPEHPK3PXP"})
         self.enterContext(patch.object(auth, "SessionLocal", self.session))
         self.enterContext(patch.object(auth, "Settings", return_value=config))
         self.enterContext(patch.object(auth, "get_settings", return_value=config))
@@ -153,7 +153,10 @@ class EditorialTests(TestCase):
             self.assertEqual(result.status_code, 200)
             return {"Authorization": "Bearer " + result.json()["token"]}
 
-        self.client.headers.update(headers(login("boss", owner)))
+        self.assertEqual(login("boss", password).json(), {"status": "totp_required"})
+        owner_code = admin_ops._generate_totp_code(config.ADMIN_TOTP_SECRET)
+        self.client.headers.update(headers(login("boss", password, owner_code)))
+        self.assertEqual(login("boss", password, owner_code).status_code, 401)
         users = self.root + "users"
         invite = users + "/invite"
         data = dict(username="author", email="member@example.org", role="Editor")
@@ -162,9 +165,13 @@ class EditorialTests(TestCase):
         self.assertEqual(response.status_code, 200)
         member = users + "/" + str(response.json()["user"]["id"])
         self.assertEqual(self.client.post(invite, json=dict(data, username="Author", email="x@example.org")).status_code, 409)
-        self.assertEqual(login("author", owner).status_code, 401)
-        self.assertEqual(login("boss", password).status_code, 401)
-        editor = headers(login("Author", password))
+        self.assertEqual(login("author", password).status_code, 403)
+        setup = self.client.post(member+"/totp/setup").json()
+        code = admin_ops._generate_totp_code(setup["secret"])
+        self.assertEqual(self.client.post(member+"/totp/verify", json={"code":code}).status_code, 200)
+        self.assertEqual(login("author", password).json(), {"status":"totp_required"})
+        self.assertEqual(login("author", password, "bad").status_code, 401)
+        editor = headers(login("Author", password, code))
         self.assertEqual(self.client.get(self.url, headers=editor).status_code, 200)
         self.assertEqual(self.client.get(users, headers=editor).status_code, 403)
         self.assertEqual(self.client.get(self.root+"settings", headers=editor).status_code, 403)
@@ -172,19 +179,16 @@ class EditorialTests(TestCase):
         self.assertEqual(self.client.patch(member+"/username", json={"username":"writer"}).status_code, 200)
         self.assertEqual(self.client.get(self.url, headers=editor).status_code, 401)
         self.assertEqual(login("author", password).status_code, 401)
-        editor = headers(login("writer", password))
+        now = int(time.time())
+        with patch.object(auth.time, "time", return_value=now+30):
+            editor = headers(login("writer", password, admin_ops._generate_totp_code(setup["secret"])))
         self.assertEqual(self.client.patch(member+"/role", json={"role":"Viewer"}).status_code, 200)
         self.assertEqual(self.client.get(self.url, headers=editor).status_code, 401)
-        viewer = headers(login("writer", password))
+        with patch.object(auth.time, "time", return_value=now+60):
+            viewer = headers(login("writer", password, admin_ops._generate_totp_code(setup["secret"])))
         self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 200)
         self.assertEqual(self.client.put(self.root+"categories", json=[], headers=viewer).status_code, 403)
         self.assertNotIn(password, self.client.get(users).text)
-        setup = self.client.post(member+"/totp/setup").json()
-        code = admin_ops._generate_totp_code(setup["secret"])
-        self.assertEqual(self.client.post(member+"/totp/verify", json={"code":code}).status_code, 200)
-        self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 401)
-        self.assertEqual(login("writer", password).status_code, 401)
-        viewer = headers(login("writer", password, code))
         self.assertEqual(self.client.delete(member).status_code, 200)
         self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 401)
 

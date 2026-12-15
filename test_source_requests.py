@@ -18,7 +18,7 @@ INBOX = ROOT + "source-requests"
 
 
 def auth(role):
-    token = create_access_token({"sub": "desk", "role": role})
+    token = create_access_token({"sub": "desk", "role": role, "mfa": True})
     return {"Authorization": "Bearer " + token}
 
 

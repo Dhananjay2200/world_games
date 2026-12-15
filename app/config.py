@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     DEFAULT_QUALITY_THRESHOLD: float = 8.0
 
     # Admin Portal Authentication (Compulsory from .env)
-    ADMIN_TEAM_PASSWORDS: str = "{}"
+    ADMIN_TOTP_SECRET: str = ""
     ADMIN_USERNAME: str = ""
     ADMIN_PASSWORD: str = ""
     JWT_SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
