@@ -3,7 +3,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown, Globe2, Layers, LogOut, Moon, Search, Sun, User, X } from 'lucide-react';
-import { shortenCategory } from '../../utils/formatters';
 
 function ThemedDropdown({
   label,
@@ -155,7 +154,7 @@ const TYPE_TABS = [
 ];
 
 export default function Navbar({
-  language, onLanguage,
+  language, onLanguage, menuCodes,
   selectedType,
   onSelectType,
   categories = [],
@@ -278,7 +277,7 @@ export default function Navbar({
               iconClass="text-[#7C3AED]"
               align="right"
               triggerClass="h-11 px-2 sm:px-2.5"
-              options={Object.entries(languages).map(([code, entry]) => ({
+              options={Object.entries(languages).filter(([code]) => !menuCodes || menuCodes.includes(code)).map(([code, entry]) => ({
                 value: code, label: entry.name, lang: code,
               }))}
             />
@@ -293,7 +292,7 @@ export default function Navbar({
               triggerClass="min-h-[42px] px-2.5 max-w-[185px] sm:text-sm"
               options={[
                 { value: 'All', label: labels.categories },
-                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, shortenCategory(cat)) })),
+                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, cat) })),
               ]}
             />
 
@@ -478,7 +477,7 @@ export default function Navbar({
               triggerClass="w-full min-h-[40px] px-2.5"
               options={[
                 { value: 'All', label: labels.categories },
-                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, shortenCategory(cat)) })),
+                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, cat) })),
               ]}
             />
 
