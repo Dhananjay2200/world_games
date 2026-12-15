@@ -551,7 +551,8 @@ def _measurement_id(integrations):
 
 
 @router.get("/public/site-config")
-def get_public_site_config():
+def get_public_site_config(response: Response):
+    response.headers["Cache-Control"] = "no-store"
     _ensure_tables()
     defaults = _default_settings()
     db = SessionLocal()

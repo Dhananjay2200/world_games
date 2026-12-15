@@ -58,6 +58,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
   }, [loadSettings]);
 
   const update = (section, key, value) => {
+    setSlotNotice(null);
     setToast('');
     setSettings((prev) => ({
       ...prev,
@@ -66,6 +67,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
   };
 
   const changeAdImage = (key, value) => {
+    setSlotNotice(null);
     setToast('');
     setSettings(prev => ({
       ...prev,
@@ -73,8 +75,43 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
     }));
   };
 
+  const [slotNotice, setSlotNotice] = useState(null);
+
+  const publishAd = async (key) => {
+    const ads = {
+      [key + 'Slot']: true,
+      [key + 'ImageUrl']: settings.ads[key + 'ImageUrl'].trim(),
+      [key + 'TargetUrl']: (settings.ads[key + 'TargetUrl'] || '').trim(),
+    };
+    setSaving(true);
+    setToast('');
+    setSlotNotice({ key, text: 'Publishing...' });
+    try {
+      const response = await fetch(apiUrl('/api/v1/admin-ops/settings'), {
+        method: 'PUT', headers, body: JSON.stringify({ settings: { ads } }),
+      });
+      if (response.status === 401) return onAuthExpired?.();
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not save this slot.');
+      }
+      setSettings(prev => ({ ...prev, ads: { ...prev.ads, ...ads } }));
+      const check = await fetch(apiUrl('/api/v1/admin-ops/public/site-config'), { cache: 'no-store' });
+      const live = check.ok ? (await check.json()).ads : null;
+      if (!Object.entries(ads).every(([name, value]) => live?.[name] === value)) {
+        throw new Error('Saved, but the public settings do not match yet. Reload and check this slot.');
+      }
+      setSlotNotice({ key, text: 'Published. The public site reports this slot enabled.' });
+    } catch (error) {
+      setSlotNotice({ key, text: error.message || 'Could not verify publication.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!settings) return;
+    setSlotNotice(null);
     setToast('');
     const missing = ['header', 'inArticle', 'sidebar', 'footer'].find(key =>
       settings.ads[key + 'Slot'] && !settings.ads[key + 'ImageUrl']?.trim());
@@ -119,6 +156,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
   const handleAdImageUpload = async (slotKey, file) => {
     if (!file) return;
+    setSlotNotice(null);
     setUploading(count => count + 1);
     try {
       const res = await fetch(apiUrl('/api/v1/admin-ops/settings/ad-image'), {
@@ -156,6 +194,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
         [`${slotKey}TargetUrl`]: '',
       },
     };
+    setSlotNotice(null);
     if (!window.confirm('Delete ' + slotLabel + ' and save settings?')) return;
     try {
       const res = await fetch(apiUrl('/api/v1/admin-ops/settings'), {
@@ -249,7 +288,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
           languages: 'The indexing preference is saved for reference. Manage crawler access in Integrations.',
           integrations: 'Provider badges show configuration. Use Dashboard for live checks. Clarity ID is saved for reference.',
           notifications: 'Alert preferences are saved for reference. Automatic alert emails are not connected. Sending a newsletter contacts active subscribers.',
-          ads: 'Header and footer appear across the site. Article ads appear before comments. Sidebar ads appear beside articles or below them on mobile. Adding an image enables the slot. Click Save Changes to publish. ads.txt is stored only.',
+          ads: 'Header and footer appear across the site. Article ads appear before comments. Sidebar ads appear beside articles or below them on mobile. Adding an image enables the slot. Publish a single ad immediately or use Save Changes for all edits. ads.txt is stored only.',
         }[tab]}</p>
         {tab === 'general' && (
           <>
@@ -374,10 +413,18 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
                 const targetUrl = settings.ads[`${slot.key}TargetUrl`] || '';
                 return (
                   <div key={slot.key} className="rounded-[12px] border border-[var(--wg-border)] p-4 space-y-3 bg-[var(--wg-input-bg)]/40">
+                    {slotNotice?.key === slot.key && <p role="status" className="text-sm">{slotNotice.text}</p>}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs text-[var(--wg-muted)]">
                         {!enabled ? (imgUrl.trim() ? 'Off - turn on to display' : 'Off') : imgUrl.trim() ? 'Enabled' : 'Image required'}
                       </span>
+                      {imgUrl.trim() && (
+                        <button type="button" disabled={saving || uploading > 0}
+                          onClick={() => publishAd(slot.key)}
+                          className="rounded-lg bg-[#7C3AED] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                          Publish {slot.label.replace(' Slot', '')}
+                        </button>
+                      )}
                       <Toggle label={slot.label} checked={settings.ads[`${slot.key}Slot`]} onChange={(v) => update('ads', `${slot.key}Slot`, v)} />
                       <div className="flex items-center gap-2">
                         <label className="px-3 py-1.5 rounded-[10px] bg-[#7C3AED] text-white text-[11px] font-bold cursor-pointer">

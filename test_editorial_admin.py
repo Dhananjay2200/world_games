@@ -324,6 +324,19 @@ class EditorialTests(TestCase):
                 self.assertEqual(sum(targets), limit)
                 self.assertLessEqual(max(targets) - min(targets), 1)
 
+    def test_publish_disabled_header_without_changing_other_slots(self):
+        url = self.root + "settings"
+        photo = "https://picsum.photos/200/300"
+        before = {"headerSlot": False, "headerImageUrl": photo,
+                  "footerSlot": True, "footerImageUrl": "/brand/logo-light.svg"}
+        self.assertEqual(self.client.put(url, json={"ads": before}).status_code, 200)
+        update = {"headerSlot": True, "headerImageUrl": photo, "headerTargetUrl": ""}
+        self.assertEqual(self.client.put(url, json={"settings": {"ads": update}}).status_code, 200)
+        public = self.client.get(self.root + "public/site-config")
+        self.assertEqual(public.headers["cache-control"], "no-store")
+        for key, value in {**before, **update}.items():
+            self.assertEqual(public.json()["ads"][key], value)
+
     def test_platform_tabs(self):
         url = self.root + "settings"
         sample = {
