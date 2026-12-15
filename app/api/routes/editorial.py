@@ -152,3 +152,24 @@ def dedup_report(response: Response, day: date | None = None):
     response.headers["Cache-Control"] = "private, no-store"
     with SessionLocal() as db:
         return daily_report(db, day)
+
+
+@router.get("/server-usage")
+def server_usage(response: Response):
+    """Sample host usage in FastAPI's thread pool, without blocking the event loop."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        import psutil
+        cpu = psutil.cpu_percent(interval=0.3)
+        ram = psutil.virtual_memory()
+        disk = shutil.disk_usage(".")
+    except (ImportError, OSError):
+        raise HTTPException(503, "Server metrics unavailable.")
+
+    def capacity(used, total):
+        return {"used": used, "total": total, "percent": round(100 * used / total, 1)}
+
+    return {"sampledAt": datetime.now(timezone.utc).isoformat(),
+            "cpu": {"percent": cpu, "cores": psutil.cpu_count()},
+            "ram": capacity(ram.total - ram.available, ram.total),
+            "disk": capacity(disk.used, disk.total)}

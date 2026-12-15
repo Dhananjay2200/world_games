@@ -1,3 +1,4 @@
+import ServerUsage from './ServerUsage';
 import GoogleAnalyticsReport from './GoogleAnalyticsReport';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -10,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, AlertTriangle, CheckCircle2, Clock, Cpu, FileText, Key, Layers } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Clock, FileText, Key, Layers } from 'lucide-react';
 import { apiUrl } from '../../config';
 
 
@@ -54,7 +55,7 @@ const NextPublishCountdown = React.memo(function NextPublishCountdown({ automati
   return <>{`${m}m ${String(s).padStart(2, '0')}s`}</>;
 });
 
-export default React.memo(function DashboardPage({ extra, articles = [], totalArticlesCount = 0, automationStatus = null }) {
+export default React.memo(function DashboardPage({ showServerUsage, extra, articles = [], totalArticlesCount = 0, automationStatus = null }) {
   const dailyTarget = automationStatus?.daily_target ?? 200;
   const [envProviders, setEnvProviders] = useState([]);
 
@@ -144,6 +145,7 @@ export default React.memo(function DashboardPage({ extra, articles = [], totalAr
         })}
       </div>
 
+      {showServerUsage && <ServerUsage />}
       <GoogleAnalyticsReport days={30} compact />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -179,12 +181,7 @@ export default React.memo(function DashboardPage({ extra, articles = [], totalAr
         </div>
 
         <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold">Server disk usage</h2>
-            <Cpu className="w-4 h-4 text-[#7C3AED]" />
-          </div>
-          <p className="text-xl font-bold">{extra.diskPct == null ? 'Unavailable' : extra.diskPct + '%'}</p>
-          <div className="pt-2 border-t border-[var(--wg-border)] space-y-1.5 text-xs">
+          <div className="space-y-1.5 text-xs">
             <p className="font-bold">Latest Alerts</p>
             {!extra.alerts.length && <p>No active alerts</p>}
             {extra.alerts.slice(0, 2).map((al) => (

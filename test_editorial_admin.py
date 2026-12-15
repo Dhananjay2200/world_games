@@ -183,6 +183,7 @@ class EditorialTests(TestCase):
         self.assertTrue(owner["can_edit_email"])
         self.assertEqual(owner["email"], "new.owner@example.org")
         self.assertEqual(login("boss", password).json(), {"status":"totp_required"})
+        self.assertEqual(self.client.get(self.root+"server-usage", headers=editor).status_code, 403)
         self.assertEqual(self.client.get(users, headers=editor).status_code, 403)
         self.assertEqual(self.client.get(self.root+"settings", headers=editor).status_code, 403)
         self.assertEqual(self.client.delete(member, headers=editor).status_code, 403)
@@ -201,6 +202,16 @@ class EditorialTests(TestCase):
         self.assertNotIn(password, self.client.get(users).text)
         self.assertEqual(self.client.delete(member).status_code, 200)
         self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 401)
+
+    def test_server_usage(self):
+        url = self.root + "server-usage"
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["cache-control"])
+        for key in ("cpu", "ram", "disk"):
+            self.assertTrue(0 <= response.json()[key]["percent"] <= 100)
+        self.client.headers.pop("Authorization")
+        self.assertEqual(self.client.get(url).status_code, 401)
 
     def test_inventory_and_preview(self):
         result = self.client.get(self.url).json()

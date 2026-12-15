@@ -19,3 +19,4 @@ google-auth
 typing-extensions
 Pillow>=11
 qrcode>=7.4,<9
+psutil>=5.9,<8

@@ -347,7 +347,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
         ) : (
           <Suspense fallback={<BrandLoader label="Loading section…" className="py-16" />}>
             {activeTab === 'dashboard' ? (
-              <DashboardPage extra={extra} articles={articles} totalArticlesCount={totalArticlesCount} automationStatus={automationStatus} />
+              <DashboardPage showServerUsage={accessRole === 'Owner'} extra={extra} articles={articles} totalArticlesCount={totalArticlesCount} automationStatus={automationStatus} />
             ) : activeTab === 'articles' ? (
               <ArticlesPage
                 articles={articles}
