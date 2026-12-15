@@ -6,6 +6,7 @@ Generates comprehensive 12-section encyclopedic guides OR dynamic sports news di
 from datetime import date
 from typing import Dict, Optional
 from app.llm import get_chat_llm
+from app.services.publisher_service import clean_article_title
 from app.utils.logging import logger
 
 SYSTEM_WRITER_PROMPT = """You are a world-class sports ethnographer, encyclopedist, and sports journalist.
@@ -116,7 +117,7 @@ Write the breaking sports news article strictly grounded in the latest news wire
             for l in lines:
                 stripped = l.strip()
                 if stripped.startswith("# ") and not found_title:
-                    title = stripped.replace("# ", "").strip()
+                    title = clean_article_title(stripped.replace("# ", "", 1))
                     found_title = True
                 elif stripped and not stripped.startswith("#") and not stripped.startswith("|"):
                     clean_line = stripped.lstrip("-* ").replace("**", "").strip()
@@ -168,7 +169,7 @@ Generate the full markdown guide following the 12 sections strictly without trun
         title = f"{topic_name}: The Ultimate Guide, Rules & Global Heritage"
         for l in lines:
             if l.startswith("# "):
-                title = l.replace("# ", "").strip()
+                title = clean_article_title(l.replace("# ", "", 1))
                 break
 
         summary = f"{topic_name} is an exhilarating {category.lower()} originating from {country} ({region}). This comprehensive guide details its authentic rules, equipment specifications, tactical strategies, and cultural history."

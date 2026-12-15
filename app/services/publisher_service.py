@@ -6,6 +6,7 @@ handles multi-criteria combinatorial filtering, and serves sub-millisecond cache
 
 from datetime import datetime, date
 import json
+import re
 from urllib.parse import urlsplit
 from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session, defer
@@ -14,6 +15,13 @@ from app.database.models import ArticleResearch, GameTopic, GameArticle, Quality
 from app.services.cache_service import cache_service
 from app.utils.logging import logger
 from app.services.image_identity import reserve_image
+
+
+def clean_article_title(text: str) -> str:
+    """Strip stray Markdown heading/emphasis markers (e.g. **, __, #) from article titles."""
+    cleaned = re.sub(r"^\s*#+\s*", "", (text or "").strip())
+    cleaned = re.sub(r"\*{1,3}|_{1,2}|`", "", cleaned)
+    return " ".join(cleaned.split()).strip(" \"'")
 
 
 def serialize_article(article: GameArticle, include_content: bool = True) -> Dict[str, Any]:
@@ -26,7 +34,7 @@ def serialize_article(article: GameArticle, include_content: bool = True) -> Dic
         "id": article.id,
         "topic_id": article.topic_id,
         "article_type": article.article_type,
-        "title": article.title,
+        "title": clean_article_title(article.title),
         "slug": article.slug,
         "meta_description": article.meta_description,
         "summary": article.summary,
@@ -116,7 +124,7 @@ class PublisherService:
         article = GameArticle(
             topic_id=topic.id,
             article_type=article_type,
-            title=article_data["title"],
+            title=clean_article_title(article_data["title"]),
             slug=unique_slug,
             meta_description=seo_data.get("meta_description", "")[:500],
             summary=article_data.get("summary", ""),
