@@ -133,20 +133,20 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           </div>
 
           {/* 2. Explore Topics Column */}
-          <div className="space-y-4">
+          <div className="space-y-4 text-center">
             <h3 className="text-center font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
               {labels.topics}
             </h3>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-2.5">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 max-w-xs mx-auto">
               {topicList.map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => onSelectCategory?.(cat)}
-                  className="group cursor-pointer text-left text-sm font-medium text-[var(--wg-muted)] hover:text-[#7C3AED] dark:hover:text-[#A3E635] transition-all duration-200 hover:translate-x-1 inline-flex items-center justify-between gap-1 py-1"
+                  className="group cursor-pointer text-center text-sm font-medium text-[var(--wg-muted)] hover:text-[#7C3AED] dark:hover:text-[#A3E635] transition-all duration-200 inline-flex items-center justify-center gap-1 py-1"
                 >
                   <span className="truncate">{labels.category(cat, shortenCategory(cat) || cat)}</span>
-                  <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all shrink-0" />
+                  <ArrowRight className="w-0 overflow-hidden opacity-0 group-hover:w-3.5 group-hover:opacity-100 transition-all shrink-0" />
                 </button>
               ))}
               <button
@@ -161,11 +161,11 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           </div>
 
           {/* 3. Quick Links Column */}
-          <div className="space-y-4 text-center md:text-left">
-            <h3 className="font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
+          <div className="space-y-4 text-center">
+            <h3 className="text-center font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
               {labels.links}
             </h3>
-            <div className="flex flex-col items-center md:items-start gap-2.5">
+            <div className="flex flex-col items-center gap-2.5">
               {[
                 { label: 'Home', action: onGoHome },
                 { label: 'About Us', action: () => setInfoModal('about') },
@@ -176,10 +176,10 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
                   key={lnk.label}
                   type="button"
                   onClick={lnk.action}
-                  className="group cursor-pointer text-sm font-medium text-[var(--wg-muted)] hover:text-[#7C3AED] transition-all duration-200 hover:translate-x-1 inline-flex items-center gap-1.5 py-1"
+                  className="group cursor-pointer text-center text-sm font-medium text-[var(--wg-muted)] hover:text-[#7C3AED] transition-all duration-200 inline-flex items-center justify-center gap-1.5 py-1"
                 >
                   <span>{lnk.label}</span>
-                  <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all" />
+                  <ArrowRight className="w-0 overflow-hidden opacity-0 group-hover:w-3.5 group-hover:opacity-100 transition-all" />
                 </button>
               ))}
             </div>
