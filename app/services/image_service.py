@@ -59,12 +59,24 @@ class ImageService:
         if not key or offset or getattr(self, "_skip_unsplash", False):
             return
         headers = {"Authorization": f"Client-ID {key}", "Accept-Version": "v1"}
-        response = await client.get("https://api.unsplash.com/search/photos",
-                                    params={"query": query, "orientation": "landscape",
-                                            "content_filter": "high", "per_page": 15},
-                                    headers=headers, follow_redirects=False, timeout=4)
-        response.raise_for_status()
-        for photo in response.json().get("results", []):
+        # The consumer stops iterating as soon as a unique photo passes validation.
+        for page in (1, 2):
+            response = await client.get(
+                "https://api.unsplash.com/search/photos",
+                params={"query": query, "orientation": "landscape", "content_filter": "high",
+                        "per_page": 30, "page": page},
+                headers=headers, follow_redirects=False, timeout=4,
+            )
+            response.raise_for_status()
+            data = response.json()
+            for candidate in self._unsplash_candidates(data, query):
+                yield candidate
+            if page >= data.get("total_pages", 1) or response.headers.get("X-Ratelimit-Remaining") == "1":
+                break
+
+    @staticmethod
+    def _unsplash_candidates(data, query):
+        for photo in data.get("results", []):
             user = photo.get("user") or {}
             handle = user.get("username") or ""
             url = (photo.get("urls") or {}).get("regular") or ""
@@ -165,6 +177,8 @@ class ImageService:
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError) as exc:
                     if provider == self.unsplash:
                         self._skip_unsplash = True
+                        status = getattr(getattr(exc, "response", None), "status_code", None)
+                        logger.warning(f"Unsplash unavailable ({status or type(exc).__name__}), trying other providers")
                     logger.debug(f"Image provider {provider.__name__}: {type(exc).__name__}")
         return {}
 

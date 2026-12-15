@@ -88,6 +88,31 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(image["attribution"], "Photo by Sam (@sam) on Unsplash")
 
     @patch("app.services.image_service.get_settings")
+    async def test_unsplash_pages_past_reused_photos(self, settings):
+        settings.return_value.UNSPLASH_ACCESS_KEY = "test"
+        index = ImageIndex()
+        index.add(self.first["image_url"], self.first["image_hash"])
+        pages = []
+
+        def respond(request):
+            if request.url.path != "/search/photos":
+                self.assertEqual(request.url.path, "/photos/2/download")
+                return httpx.Response(200, json={})
+            page = int(request.url.params["page"])
+            pages.append(page)
+            return httpx.Response(200, json={"total_pages": 5, "results": [{
+                "urls": {"regular": f"https://images.unsplash.com/photo-{page}"},
+                "user": {"username": "sam"},
+                "links": {"download_location": f"https://api.unsplash.com/photos/{page}/download"},
+            }]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with patch("app.services.image_service.photo_hash", return_value="b"*32):
+                image = await ImageService()._choose(client, "Basketball", None, index)
+        self.assertEqual(pages, [1, 2])
+        self.assertEqual(image["image_url"], self.second["image_url"])
+
+    @patch("app.services.image_service.get_settings")
     async def test_unsplash_fallback(self, settings):
         settings.return_value.UNSPLASH_ACCESS_KEY = "test"
         service = ImageService()
