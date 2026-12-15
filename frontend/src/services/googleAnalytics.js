@@ -5,14 +5,13 @@ let installedId;
 let lastPage;
 let configRequest;
 
-function measurementId() {
+export function publicSiteConfig() {
   if (!configRequest) {
     configRequest = fetch(apiUrl('/api/v1/admin-ops/public/site-config'), { cache: 'no-store' })
       .then(res => {
         if (!res.ok) throw new Error();
         return res.json();
       })
-      .then(config => config.ga4Id)
       .catch(() => { configRequest = null; });
   }
   return configRequest;
@@ -48,7 +47,8 @@ export function useGoogleAnalytics(route) {
     }
     let cancelled = false;
     const page = location.origin + location.pathname;
-    measurementId().then(id => {
+    publicSiteConfig().then(config => {
+      const id = config?.ga4Id;
       if (cancelled || !/^G-[A-Z0-9]{4,20}$/.test(id) || lastPage === page) return;
       window['ga-disable-' + id] = false;
       if (!installedId) install(id);

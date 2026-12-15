@@ -1,4 +1,4 @@
-﻿"""Shared identity rules for publishing, repair and admin reporting."""
+"""Shared identity rules for publishing, repair and admin reporting."""
 from io import BytesIO
 import re
 from urllib.parse import urlsplit, unquote, parse_qsl, urlencode

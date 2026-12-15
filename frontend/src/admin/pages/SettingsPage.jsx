@@ -1,3 +1,4 @@
+import { languages } from '../../languages';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bell, Globe, KeyRound, Layout, Megaphone, Save, Send, Shield, Sliders } from 'lucide-react';
 import { apiUrl } from '../../config';
@@ -56,6 +57,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
   }, [loadSettings]);
 
   const update = (section, key, value) => {
+    setToast('');
     setSettings((prev) => ({
       ...prev,
       [section]: { ...prev[section], [key]: value },
@@ -64,6 +66,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
   const handleSave = async () => {
     if (!settings) return;
+    setToast('');
     setSaving(true);
     try {
       const res = await fetch(apiUrl('/api/v1/admin-ops/settings'), {
@@ -77,6 +80,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
         setIntegrationsStatus(data.integrations_status || []);
         setToast('Settings saved to database.');
       } else {
+        if (res.status === 401) return onAuthExpired?.();
         const data = await res.json().catch(() => ({}));
         setToast(typeof data.detail === 'string' ? data.detail : 'Failed to save settings.');
       }
@@ -219,6 +223,15 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
       </div>
 
       <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-6 max-w-3xl space-y-4">
+        <p className="text-xs text-[var(--wg-muted)]">{{
+          general: 'Social links update the footer. Branding, domain and grievance details are saved for reference.',
+          publishing: 'Daily target and interval control automation. Cadence mode and category mix are notes only. Category and Tag controls topic rotation.',
+          hero: 'These preferences are saved for reference. The homepage currently features the first article in the feed.',
+          languages: 'The indexing preference is saved for reference. Manage crawler access in Integrations.',
+          integrations: 'Provider badges show configuration. Use Dashboard for live checks. Clarity ID is saved for reference.',
+          notifications: 'Alert preferences are saved for reference. Automatic alert emails are not connected. Sending a newsletter contacts active subscribers.',
+          ads: 'Header, article and footer slots are connected. Sidebar and ads.txt are saved for reference.',
+        }[tab]}</p>
         {tab === 'general' && (
           <>
             <Field label="Site Name" value={settings.general.siteName} onChange={(v) => update('general', 'siteName', v)} />
@@ -244,8 +257,8 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
         {tab === 'publishing' && (
           <>
-            <Field label="Daily Target (min 200)" type="number" min={200} value={settings.publishing.dailyTarget} onChange={(v) => update('publishing', 'dailyTarget', Math.max(200, Number(v) || 200))} />
-            <Field label="Cadence Interval (minutes)" type="number" min={1} value={settings.publishing.cadenceMinutes} onChange={(v) => update('publishing', 'cadenceMinutes', Number(v) || 5)} />
+            <Field label="Daily Target (min 200)" type="number" min={200} value={settings.publishing.dailyTarget} onChange={(v) => update('publishing', 'dailyTarget', v)} />
+            <Field label="Cadence Interval (minutes)" type="number" min={1} value={settings.publishing.cadenceMinutes} onChange={(v) => update('publishing', 'cadenceMinutes', v)} />
             <Field label="Cadence Mode" value={settings.publishing.cadenceMode} onChange={(v) => update('publishing', 'cadenceMode', v)} />
             <Field label="Category Mix" value={settings.publishing.categoryMix} onChange={(v) => update('publishing', 'categoryMix', v)} />
           </>
@@ -253,8 +266,8 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
         {tab === 'hero' && (
           <>
-            <Field label="Hero Half-Life (hours)" type="number" value={settings.hero.halfLifeHours} onChange={(v) => update('hero', 'halfLifeHours', Number(v) || 12)} />
-            <Field label="Max Hero Time (hours)" type="number" value={settings.hero.maxHeroHours} onChange={(v) => update('hero', 'maxHeroHours', Number(v) || 48)} />
+            <Field label="Hero Half-Life (hours)" type="number" value={settings.hero.halfLifeHours} onChange={(v) => update('hero', 'halfLifeHours', v)} />
+            <Field label="Max Hero Time (hours)" type="number" value={settings.hero.maxHeroHours} onChange={(v) => update('hero', 'maxHeroHours', v)} />
             <Field label="Layout Mode" value={settings.hero.layoutMode} onChange={(v) => update('hero', 'layoutMode', v)} />
             <Toggle label="Show Live Strip" checked={settings.hero.showLiveStrip} onChange={(v) => update('hero', 'showLiveStrip', v)} />
           </>
@@ -262,7 +275,19 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
 
         {tab === 'languages' && (
           <>
-            <Field label="Enabled Languages (comma-separated)" value={(settings.languages.enabledLanguages || ['en']).join(', ')} onChange={(v) => update('languages', 'enabledLanguages', v.split(',').map((s) => s.trim()).filter(Boolean))} />
+            <Toggle label="Limit the public language menu to selected languages" checked={settings.languages.limitMenu} onChange={(v) => update('languages', 'limitMenu', v)} />
+            <p className="text-xs text-[var(--wg-muted)]">When off, all languages appear. English is always available. Article translation requires a configured provider.</p>
+            {settings.languages.limitMenu && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-5">
+                {Object.entries(languages).map(([code, entry]) => {
+                  const selected = settings.languages.enabledLanguages;
+                  return <Toggle key={code} label={entry.name} disabled={code === 'en'}
+                    checked={code === 'en' || selected.includes(code)}
+                    onChange={(checked) => update('languages', 'enabledLanguages',
+                      checked ? [...selected, code] : selected.filter(item => item !== code))} />;
+                })}
+              </div>
+            )}
             <Toggle label="Allow Search Engine Indexing" checked={settings.languages.indexingEnabled} onChange={(v) => update('languages', 'indexingEnabled', v)} />
           </>
         )}
@@ -301,9 +326,9 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
         {tab === 'notifications' && (
           <>
             <Field label="Recipient Emails (comma-separated)" value={settings.notifications.recipientEmails} onChange={(v) => update('notifications', 'recipientEmails', v)} />
-            <Field label="Failure Alert Threshold" type="number" value={settings.notifications.failureThreshold} onChange={(v) => update('notifications', 'failureThreshold', Number(v) || 3)} />
+            <Field label="Failure Alert Threshold" type="number" value={settings.notifications.failureThreshold} onChange={(v) => update('notifications', 'failureThreshold', v)} />
             <Toggle label="Email on pipeline failures" checked={settings.notifications.notifyOnFailure} onChange={(v) => update('notifications', 'notifyOnFailure', v)} />
-            <Toggle label="Email when daily 200 quota reached" checked={settings.notifications.notifyOnQuota} onChange={(v) => update('notifications', 'notifyOnQuota', v)} />
+            <Toggle label="Email when the daily target is reached" checked={settings.notifications.notifyOnQuota} onChange={(v) => update('notifications', 'notifyOnQuota', v)} />
             <div className="pt-3 border-t border-[var(--wg-border)] flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-bold">Subscriber Newsletter Digest</p>
@@ -430,16 +455,16 @@ function Field({ label, value, onChange, type = 'text', min }) {
   return (
     <div>
       <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--wg-muted)] mb-1.5">{label}</label>
-      <input type={type} min={min} value={value ?? ''} onChange={(e) => onChange(e.target.value)} className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
+      <input aria-label={label} type={type} min={min} value={value ?? ''} onChange={(e) => onChange(e.target.value)} className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
     </div>
   );
 }
 
-function Toggle({ label, checked, onChange }) {
+function Toggle({ label, checked, onChange, disabled }) {
   return (
     <label className="flex items-center justify-between gap-4 py-1.5 cursor-pointer">
       <span className="text-xs font-medium">{label}</span>
-      <input type="checkbox" checked={Boolean(checked)} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 accent-[#7C3AED]" />
+      <input type="checkbox" disabled={disabled} checked={Boolean(checked)} onChange={(e) => onChange(e.target.checked)} className="w-4 h-4 accent-[#7C3AED]" />
     </label>
   );
 }

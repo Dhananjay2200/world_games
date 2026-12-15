@@ -305,6 +305,58 @@ class EditorialTests(TestCase):
         self.assertNotIn(items[0]["name"], self.client.get("/api/v1/topics/taxonomy").json()["categories"])
         self.assertEqual(self.client.put(self.root+"categories", json=items*2).status_code, 400)
 
+    def test_all_default_categories_share_publishing_target(self):
+        import json
+        from app.services.topic_cycles import get_topic_cycle_stats, publishing_categories
+        from app.database.models import SystemSetting
+
+        with self.session() as db:
+            rows = publishing_categories(db)
+            self.assertEqual(len(rows), 19)
+            for row in rows:
+                row["inCycle"] = True
+            db.merge(SystemSetting(key="editorial_categories", value=json.dumps(rows)))
+            db.flush()
+            for limit in (200, 209):
+                topics = get_topic_cycle_stats(db, daily_limit=limit)["topics"]
+                self.assertEqual({t["name"] for t in topics}, {r["name"] for r in rows})
+                targets = [t["target_today"] for t in topics]
+                self.assertEqual(sum(targets), limit)
+                self.assertLessEqual(max(targets) - min(targets), 1)
+
+    def test_platform_tabs(self):
+        url = self.root + "settings"
+        sample = {
+            "general": {"socialX": "https://x.com/example"},
+            "publishing": {"dailyTarget": 240, "cadenceMinutes": 5},
+            "hero": {"halfLifeHours": 8, "maxHeroHours": 24, "showLiveStrip": False},
+            "languages": {"limitMenu": True, "enabledLanguages": ["en", "hi", "gu"]},
+            "integrations": {"ga4Id": "G-TEST1234"},
+            "notifications": {"recipientEmails": "qa@example.com", "failureThreshold": 2},
+            "ads": {"headerSlot": True, "headerImageUrl": "/brand/logo-light.svg"},
+        }
+        for name, values in sample.items():
+            result = self.client.put(url, json={"settings": {name: values}})
+            self.assertEqual(result.status_code, 200, name)
+        saved = self.client.get(url).json()["settings"]
+        for name, values in sample.items():
+            for key, value in values.items():
+                self.assertEqual(saved[name][key], value)
+        public = self.client.get(self.root + "public/site-config").json()
+        self.assertEqual(public["social"]["x"], sample["general"]["socialX"])
+        self.assertEqual(public["enabledLanguages"], ["en", "hi", "gu"])
+        self.assertEqual(public["ga4Id"], "G-TEST1234")
+        self.assertTrue(public["ads"]["headerSlot"])
+        self.assertNotIn("notifications", public)
+        with self.session() as db:
+            self.assertEqual(db.query(admin_ops.AutomationState).one().daily_limit, 240)
+        for bad in [{"publishing":{"dailyTarget":199}}, {"publishing":{"cadenceMinutes":1.5}},
+                    {"hero":{"halfLifeHours":0}}, {"languages":{"enabledLanguages":["xx"]}},
+                    {"integrations":{"ga4Id":"wrong"}}, {"notifications":{"recipientEmails":"wrong"}},
+                    {"general":{"socialX":123}}, {"ads":{"headerSlot":"false"}}]:
+            self.assertEqual(self.client.put(url, json=bad).status_code, 400, bad)
+        self.assertEqual(self.client.get(url).json()["settings"], saved)
+
     def test_save_reload_and_invalid_cadence(self):
         url = self.root + "settings"
         settings = self.client.get(url).json()["settings"]

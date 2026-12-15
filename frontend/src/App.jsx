@@ -1,6 +1,6 @@
 import { languages, LanguageContext } from './languages';
 import { useTranslations } from './useTranslations';
-import { useGoogleAnalytics } from './services/googleAnalytics';
+import { publicSiteConfig, useGoogleAnalytics } from './services/googleAnalytics';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowLeft, ArrowUp, Shield } from 'lucide-react';
 import {
@@ -327,7 +327,13 @@ export default function App() {
     } catch {}
     return 'en';
   });
-  const language = route.view === 'admin' ? 'en' : preference;
+  const [menuCodes, setMenuCodes] = useState(null);
+  useEffect(() => {
+    if (route.view !== 'admin') publicSiteConfig().then(config => {
+      if (Array.isArray(config?.enabledLanguages)) setMenuCodes(['en', ...config.enabledLanguages]);
+    });
+  }, [route.view]);
+  const language = route.view === 'admin' || (menuCodes && !menuCodes.includes(preference)) ? 'en' : preference;
   const labels = languages[language];
   useEffect(() => {
     document.documentElement.lang = language;
@@ -377,6 +383,7 @@ export default function App() {
     <LanguageContext.Provider value={language}>
     <div className="min-h-screen flex flex-col">
       <Navbar
+        menuCodes={menuCodes}
         language={language}
         onLanguage={value => {
           setPreference(value);
