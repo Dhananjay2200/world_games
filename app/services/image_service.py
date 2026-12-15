@@ -340,19 +340,35 @@ class ImageService:
                 "generator": "search",
                 "gsrsearch": query,
                 "gsrlimit": 6,
-                "prop": "pageimages",
+                "prop": "pageimages|description",
                 "pithumbsize": 1280,
             },
             timeout=5,
         )
         response.raise_for_status()
+        offtopic_wiki = re.compile(
+            r"\b(?:band|musician|singer|album|concert|guitar|drummer|actor|actress|"
+            r"film|movie|television|airline|airplane|mechanical|connector|disambiguation)\b",
+            re.I,
+        )
+        wiki_relevant = _GAMING_CONTEXT_WORDS | {
+            "sport", "sports", "championship", "championships", "league", "martial",
+            "board", "strategy", "traditional", "racquet", "olympic", "athletic",
+            "software", "developer", "publisher", "racing", "shooter", "rpg",
+        }
         pages = response.json().get("query", {}).get("pages", {})
         for page in sorted(pages.values(), key=lambda p: p.get("index", 0)):
             title = plain(page.get("title"))
+            desc = plain(page.get("description") or "")
             url = (page.get("thumbnail") or {}).get("source") or ""
             if not title or not url:
                 continue
             if re.search(r"logo|flag|icon|map|diagram|\.svg", url, re.I):
+                continue
+            combined = f"{title} {desc}"
+            if offtopic_wiki.search(combined):
+                continue
+            if not (set(re.findall(r"\w+", combined.casefold())) & wiki_relevant):
                 continue
             yield {
                 "image_url": url,
