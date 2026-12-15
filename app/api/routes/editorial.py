@@ -117,7 +117,7 @@ def inventory(response: Response):
         rows = db.query(GameArticle).options(defer(GameArticle.content)).order_by(GameArticle.id.desc())
         articles = []
         for row in rows:
-            item = serialize_article(row, include_content=False)
+            item = serialize_article(row, include_content=False, public=False)
             for field in ("published_at", "updated_at", "created_at"):
                 if item[field]:
                     item[field] = getattr(row, field).replace(tzinfo=timezone.utc).isoformat()
@@ -140,7 +140,7 @@ def preview(article_id: int, response: Response):
         article = db.get(GameArticle, article_id)
         if not article:
             raise HTTPException(404, "Article no longer exists.")
-        return serialize_article(article)
+        return serialize_article(article, public=False)
 
 
 class Action(BaseModel):
@@ -181,13 +181,15 @@ async def replace_image(article_id: int):
         if not article:
             raise HTTPException(404, "Article no longer exists.")
         topic = article.topic.name if article.topic else article.title
-        headline = article.title if article.article_type == "NEWS" else None
+        headline, content = article.title, article.content
+        topic = article.subcategory or topic
         category, original = article.category, article.primary_image_url
         used = ImageIndex.load(db)
-    candidate = await ImageService().get_permitted_image(topic, category, used, headline)
+    candidate = await ImageService().get_permitted_image(topic, category, used, headline, article_content=content)
     with SessionLocal() as db:
         article = db.query(GameArticle).filter_by(id=article_id).with_for_update().first()
-        if not article or article.primary_image_url != original:
+        if (not article or article.primary_image_url != original or article.title != headline
+                or article.content != content):
             raise HTTPException(409, "Article changed. Please refresh.")
         image = reserve_image(db, candidate)
         if not image:

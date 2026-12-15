@@ -369,7 +369,7 @@ export default function App() {
 
   const localizedArticles = articles.map(localize);
   const featuredArticle = localizedArticles[0] || null;
-  const homeGridArticles = localizedArticles.slice(0, 12);
+  const homeGridArticles = localizedArticles.slice(1, 13);
   const playbookCount =
     stats?.total_playbooks ??
     stats?.published_playbooks ??
@@ -506,18 +506,18 @@ export default function App() {
           />
 
           <div ref={catalogRef}>
-            <CatalogGrid
+            {(!featuredArticle || homeGridArticles.length > 0) && <CatalogGrid
               articles={homeGridArticles}
               totalCount={totalCount}
               loading={feedLoading}
-              hasMore={totalCount > homeGridArticles.length}
-              onViewMore={totalCount > homeGridArticles.length ? () => navigate('/catalog') : undefined}
+              hasMore={totalCount > homeGridArticles.length + 1}
+              onViewMore={totalCount > homeGridArticles.length + 1 ? () => navigate('/catalog') : undefined}
               onSelectArticle={openStory}
               onToggleLike={handleToggleLike}
               onOpenShare={(art) => setShareTarget(art)}
               likedMap={likedMap}
               heading={catalogHeading}
-            />
+            />}
           </div>
 
           <GameBlocksSection

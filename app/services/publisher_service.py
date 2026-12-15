@@ -14,7 +14,7 @@ from sqlalchemy import desc, func
 from app.database.models import ArticleResearch, GameTopic, GameArticle, QualityEvaluation, AutomationState
 from app.services.cache_service import cache_service
 from app.utils.logging import logger
-from app.services.image_identity import reserve_image
+from app.services.image_identity import ImageIndex, reserve_image
 
 
 def clean_article_title(text: str) -> str:
@@ -24,7 +24,7 @@ def clean_article_title(text: str) -> str:
     return " ".join(cleaned.split()).strip(" \"'")
 
 
-def serialize_article(article: GameArticle, include_content: bool = True) -> Dict[str, Any]:
+def serialize_article(article: GameArticle, include_content: bool = True, *, public=True) -> Dict[str, Any]:
     """
     Converts a SQLAlchemy GameArticle ORM object into a plain, JSON-safe dictionary.
     Prevents DetachedInstanceError across threads and enables safe RAM caching.
@@ -56,9 +56,33 @@ def serialize_article(article: GameArticle, include_content: bool = True) -> Dic
         "created_at": article.created_at.isoformat() if article.created_at else None,
         "updated_at": article.updated_at.isoformat() if article.updated_at else None,
     }
+    if public and article.primary_image_url and article.image_license == "Steam Storefront Press":
+        from app.services.image_service import matches_article
+        if not matches_article(article.subcategory or "", article.title, article.image_caption):
+            _clear_image(payload)
     if include_content:
         payload["content"] = article.content
     return payload
+
+
+def _clear_image(payload):
+    for key in ("primary_image_url", "image_caption", "image_attribution", "image_license"):
+        payload[key] = None
+
+
+def public_cards(articles, include_content=True):
+    seen = ImageIndex()
+    cards = []
+    for row in articles:
+        card = serialize_article(row, include_content)
+        url = card["primary_image_url"]
+        if url:
+            if seen.match(url, row.image_hash):
+                _clear_image(card)
+            else:
+                seen.add(url, row.image_hash)
+        cards.append(card)
+    return cards
 
 
 class PublisherService:
@@ -118,10 +142,7 @@ class PublisherService:
 
         # 3. Create Article Row
         # If it's a NEWS article, we ALWAYS add a brand-new row so old playbooks are preserved
-        # Automated searches already prefer unique images. Keep a relevant photo
-        # even when another worker publishes it between lookup and commit.
-        if not image_data.get("allow_reuse"):
-            image_data = reserve_image(self.db, image_data)
+        image_data = reserve_image(self.db, image_data)
         article = GameArticle(
             topic_id=topic.id,
             article_type=article_type,
@@ -303,7 +324,7 @@ class PublisherService:
             "total": total,
             "limit": limit,
             "offset": offset,
-            "articles": [serialize_article(a, include_content=include_content) for a in articles],
+            "articles": public_cards(articles, include_content),
         }
         etag = cache_service.set(cache_key, payload)
         json_bytes = cache_service._json_cache.get(cache_key) or json.dumps(payload, default=str).encode("utf-8")
@@ -348,7 +369,7 @@ class PublisherService:
                 "total": total,
                 "limit": limit,
                 "offset": offset,
-                "articles": [serialize_article(a) for a in articles],
+                "articles": public_cards(articles),
             }
 
         return cache_service.get_or_set(cache_key, _fetch_from_db)

@@ -59,3 +59,5 @@ pgdata/
 # OS
 .DS_Store
 Thumbs.db
+
+/static/generated_images/

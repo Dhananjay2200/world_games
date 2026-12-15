@@ -4,8 +4,8 @@ import { formatRelativeTime } from '../../utils/formatters';
 import { getCategoryTheme } from '../../utils/categoryColors';
 
 export function SmartStoryImage({ src, alt, className = '' }) {
-  const [failed, setFailed] = useState(false);
-  const showFallback = !src || failed;
+  const [failed, setFailed] = useState(null);
+  const showFallback = !src || failed === src;
 
   if (showFallback) {
     return (
@@ -24,7 +24,7 @@ export function SmartStoryImage({ src, alt, className = '' }) {
       src={src}
       alt={alt || 'Pitchside sports story'}
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => setFailed(src)}
       className={`object-cover ${className}`}
     />
   );

@@ -1,7 +1,10 @@
 ﻿import React, { useEffect, useState } from 'react';
 import { apiUrl } from '../../config';
 
-export default function MediaPage({ duplicatesOnly = false }) {
+export default function MediaPage({ duplicatesOnly = false, onReplace }) {
+  const [working, setWorking] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [visible, setVisible] = useState(12);
   const [filter, setFilter] = useState(duplicatesOnly);
   const [reload, setReload] = useState(0);
   const [report, setReport] = useState(null);
@@ -55,6 +58,35 @@ export default function MediaPage({ duplicatesOnly = false }) {
           ))}
         </dl>
         <p className="text-xs text-[var(--wg-muted)]">Compared image URLs and available visual fingerprints. {report.hashed} articles have fingerprints.</p>
+        {notice && <p role="status" className="text-sm">{notice}</p>}
+        {!!report.mismatches?.length && (
+          <details className="wg-surface p-4">
+            <summary className="cursor-pointer font-semibold">Check image relevance ({report.mismatches.length})</summary>
+            <p className="my-3 text-xs text-[var(--wg-muted)]">These captions are missing or do not match the subject. Review the photo before replacing it. Generation may use image credits.</p>
+            {report.mismatches.slice(-visible).reverse().map(item => (
+              <div key={item.id} className="flex flex-wrap items-center gap-3 border-t border-[var(--wg-border)] py-3 text-xs">
+                <img src={item.url} alt="" loading="lazy" className="w-28 aspect-video object-cover rounded-lg" />
+                <div className="flex-1 min-w-40">
+                  <strong>WG-{item.id} ? {item.title}</strong>
+                  <p className="mt-1 text-[var(--wg-muted)]">{item.caption || 'No caption'}</p>
+                </div>
+                {onReplace && <button type="button" disabled={working !== null}
+                  className="rounded-lg bg-[#7C3AED] px-3 py-2 text-white disabled:opacity-50"
+                  onClick={async () => {
+                    setWorking(item.id);
+                    setNotice('');
+                    try {
+                      await onReplace(item.id);
+                      setNotice('Image replaced for WG-' + item.id);
+                      setReload(n => n + 1);
+                    } catch (err) { setNotice(err.message); }
+                    finally { setWorking(null); }
+                  }}>{working === item.id ? 'Finding image...' : 'Replace image'}</button>}
+              </div>
+            ))}
+            {visible < report.mismatches.length && <button className="text-sm" onClick={() => setVisible(n => n + 12)}>Show more</button>}
+          </details>
+        )}
         {!items.length && <p className="text-sm">{filter ? 'No reused images found.' : 'No published images.'}</p>}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {items.map(m => (

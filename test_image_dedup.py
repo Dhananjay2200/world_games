@@ -27,6 +27,24 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
                 {"title": "A story", "content": "Body"}, {"slug": "story"}, image, {"passed": False})
             return article.primary_image_url
 
+    def test_public_cards_remove_wrong_artwork_and_repeated_images(self):
+        from app.services.publisher_service import public_cards, serialize_article
+        self.publish(self.first)
+        self.publish(self.second)
+        with self.session() as db:
+            a, b = db.query(GameArticle).order_by(GameArticle.id).all()
+            a.title = "India launches PUBG PC League"
+            a.image_license = "Steam Storefront Press"
+            a.image_caption = "100 India Cats official artwork"
+            self.assertIsNone(serialize_article(a)["primary_image_url"])
+            self.assertTrue(serialize_article(a, public=False)["primary_image_url"])
+            a.image_caption = "PUBG Battlegrounds official artwork"
+            b.image_hash = a.image_hash
+            cards = public_cards([a, b])
+            self.assertTrue(cards[0]["primary_image_url"])
+            self.assertIsNone(cards[1]["primary_image_url"])
+            self.assertTrue(b.primary_image_url)
+
     def test_canonical(self):
         root = "https://upload.wikimedia.org/wikipedia/commons/"
         self.assertEqual(image_key(root+"thumb/a/b/One%20Photo.jpg/1200px-One.jpg"),
@@ -128,41 +146,92 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
                 image = await service._choose(client, "Basketball", None, ImageIndex())
         self.assertEqual(image["attribution"], "artist")
 
-    async def test_automatic_reuse_only_after_relevant_unique_search(self):
+    async def test_no_reuse_and_content_generation(self):
         service = ImageService()
         used = ImageIndex()
         used.add(self.first["image_url"], self.first["image_hash"])
-        self.publish(self.first)
-        candidates = [dict(self.second, title="Mountain hiking"),
-                      dict(self.second, **self.first, title="Basketball court")]
-
+        headline = "India launches inaugural PUBG PC League in 2027"
+        content = "Indian teams compete for two qualification spots."
         async def photos(*args):
-            for item in candidates:
-                yield item
-
+            yield dict(self.second, title="100 Dogs in India")
+            yield dict(self.second, title="100 India Cats")
+            yield dict(self.second, title="PUBG match", image_url=self.first["image_url"])
+            yield dict(self.second, title="PUBG tournament")
         async def empty(*args):
             for item in ():
                 yield item
 
-        service.unsplash = photos
-        service.commons = service.wordpress = service.openverse = service.pexels = empty
-        with patch("app.services.image_service.photo_hash", return_value="a"*32):
-            self.assertFalse(await service.get_permitted_image("Basketball", "Team", used))
-            result = await service.get_permitted_image("Basketball", "Team", used, allow_reuse=True)
-            self.assertEqual(self.publish(result), self.first["image_url"])
-            self.assertEqual(result["attribution"], "artist")
-        candidates.append(dict(self.second, title="Basketball game"))
-        with patch("app.services.image_service.photo_hash", return_value="b"*32):
-            result = await service.get_permitted_image("Basketball", "Team", used, allow_reuse=True)
-            self.assertEqual(result["image_url"], self.second["image_url"])
+        service.steam_store = photos
+        service.wikipedia_images = service.unsplash = service.commons = empty
+        service.wordpress = service.openverse = service.pexels = empty
+        with patch("app.services.image_service.photo_hash", return_value="a"*32) as fetch, patch.object(
+                service, "generate_ai_image", return_value={}) as generate:
+            result = await service.get_permitted_image("Indian Gaming", "Indian Gaming", used, headline,
+                                                       article_content=content)
+            self.assertEqual(fetch.await_count, 1)
+            self.assertEqual(result, {})
+            self.assertEqual(generate.await_args.kwargs["article_content"], content)
+        self.publish(self.first)
+        self.assertIsNone(self.publish(dict(self.first, allow_reuse=True)))
 
-    async def test_archive_after_timeout(self):
+    @patch("app.services.image_service.get_settings")
+    async def test_generated_image_and_duplicate_guard(self, settings):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from io import BytesIO
+        from PIL import Image
+        import base64
+        import json
+        cfg = settings.return_value
+        cfg.NVIDIA_API_KEY = "test"
+        cfg.NVIDIA_IMAGE_MODEL = "black-forest-labs/flux-3-image-klein"
+        cfg.AWS_L4_IMAGE_ENDPOINT = ""
+        out = BytesIO()
+        Image.new("RGB", (512, 512), "blue").save(out, "PNG")
+
+        def respond(request):
+            body = json.loads(request.content)
+            self.assertTrue(request.url.path.endswith("/flux.3-image-klein"))
+            self.assertEqual(body["height"], 1024)
+            self.assertIn("PUBG", body["prompt"])
+            self.assertIn("qualification spots", body["prompt"])
+            return httpx.Response(200, json={"artifacts": [{"base64": base64.b64encode(out.getvalue()).decode()}]})
+
         service = ImageService()
-        archive = [dict(self.second, caption="Baseball field"), dict(self.second, caption="Basketball court")]
-        with patch.object(service, "_choose", side_effect=TimeoutError), patch(
-                "app.services.image_service.photo_hash", return_value="b"*32):
-            result = await service.get_permitted_image("Basketball", "Team", allow_reuse=True, archive=archive)
-        self.assertEqual(result["caption"], "Basketball court")
+        used = ImageIndex()
+        with TemporaryDirectory() as folder, patch("app.services.image_service._GENERATED_IMAGES_DIR", folder):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+                async def generate():
+                    return await service.generate_ai_image(client, "Indian Gaming", "Indian Gaming",
+                        "PUBG PC League", "Two qualification spots", used=used)
+                result = await generate()
+                used.add(result["image_url"], result["image_hash"])
+                self.assertFalse(await generate())
+                self.assertEqual(len(list(Path(folder).glob("*.webp"))), 1)
+
+    async def test_review_and_repair_unrelated_legacy_caption(self):
+        self.publish(self.first)
+        with self.session() as db:
+            article = db.get(GameArticle, 1)
+            article.status = "PUBLISHED"
+            article.title = "India launches PUBG PC League"
+            article.image_caption = "100 Dogs in India official artwork"
+            db.commit()
+            self.assertEqual(image_report(db, review=True)["mismatches"][0]["id"], 1)
+            used = ImageIndex.load(db)
+        with patch.object(repair, "SessionLocal", self.session), patch.object(
+                ImageService, "get_permitted_image", return_value=dict(self.second, caption="PUBG PC")) as gen:
+            self.assertTrue(await repair.repair_one(1, used, review_mismatches=True))
+            self.assertEqual(gen.await_args.kwargs["article_content"], "Body")
+        with self.session() as db:
+            self.assertFalse(image_report(db, review=True)["mismatches"])
+
+    async def test_ai_after_timeout(self):
+        service = ImageService()
+        with patch.object(service, "_choose", side_effect=TimeoutError), patch.object(
+                service, "generate_ai_image", return_value=self.second):
+            result = await service.get_permitted_image("Basketball", "Team", ImageIndex())
+        self.assertEqual(result, self.second)
 
     @patch("app.services.image_service.get_settings")
     async def test_wordpress_directory(self, settings):

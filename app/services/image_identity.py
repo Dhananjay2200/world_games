@@ -18,6 +18,11 @@ def image_key(url):
         return url.strip()
     host = (parts.hostname or "").lower()
     path = unquote(parts.path)
+    if host in {"shared.fastly.steamstatic.com", "shared.akamai.steamstatic.com",
+                "cdn.cloudflare.steamstatic.com"}:
+        match = re.search(r"/apps/([0-9]+)/(?:capsule_[^/]+|header)[.]jpg$", path)
+        if match:
+            return "steam-art:" + match[1]
     if host in {"upload.wikimedia.org", "thumb.wikimedia.org"}:
         if "/thumb/" in path:
             path = path.replace("/thumb/", "/", 1).rsplit("/", 1)[0]
@@ -93,27 +98,34 @@ def reserve_image(db, data):
         return {}
     return data
 
-def image_report(db):
+def image_report(db, *, review=False):
     """Group published images without loading article bodies."""
     index = ImageIndex()
     groups = {}
     missing = []
     total = 0
     hashed = 0
+    from app.services.image_service import matches_article
+    from app.database.models import GameTopic
+    mismatches = []
     rows = db.query(GameArticle.id, GameArticle.title, GameArticle.primary_image_url,
-                    GameArticle.image_hash, GameArticle.image_attribution, GameArticle.image_license
-                    ).filter(GameArticle.status == "PUBLISHED").order_by(GameArticle.id)
-    for article_id, title, url, digest, credit, license_name in rows:
+                    GameArticle.image_hash, GameArticle.image_attribution, GameArticle.image_license,
+                    GameArticle.image_caption, GameArticle.subcategory, GameTopic.name
+                    ).outerjoin(GameTopic).filter(GameArticle.status == "PUBLISHED").order_by(GameArticle.id)
+    for article_id, title, url, digest, credit, license_name, caption, child, topic in rows:
         total += 1
         if not url:
             missing.append(article_id)
             continue
+        if (review and license_name != "AI-generated illustration"
+                and not matches_article(child or topic or "", title, caption)):
+            mismatches.append({"id": article_id, "title": title, "caption": caption, "url": url})
         hashed += bool(digest)
         key = index.add(url, digest)
         group = groups.setdefault(key, {"url": url, "title": title, "credit": credit,
                                        "license": license_name, "ids": []})
         group["ids"].append(article_id)
     items = sorted(groups.values(), key=lambda g: len(g["ids"]), reverse=True)
-    return {"total": total, "hashed": hashed, "missing": missing, "items": items,
+    return {"mismatches": mismatches, "total": total, "hashed": hashed, "missing": missing, "items": items,
             "reused": sum(len(g["ids"]) > 1 for g in items),
             "duplicates": total - len(missing) - len(items)}

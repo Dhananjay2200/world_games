@@ -412,7 +412,10 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 return saved;
               }} />
             ) : activeTab === 'media' ? (
-              <MediaPage />
+              <MediaPage onReplace={async id => {
+                await request('admin-ops/inventory/' + id + '/image', {});
+                await loadAll({ silent: true });
+              }} />
             ) : activeTab === 'pipeline' ? (
               <PipelinePage
                 automationStatus={automationStatus}

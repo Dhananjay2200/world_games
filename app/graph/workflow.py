@@ -81,14 +81,14 @@ def build_world_games_graph():
 
     workflow.add_edge("research_node", "writer_node")
     workflow.add_edge("writer_node", "seo_node")
-    workflow.add_edge("seo_node", "image_node")
-    workflow.add_edge("image_node", "quality_node")
+    workflow.add_edge("seo_node", "quality_node")
+    workflow.add_edge("image_node", "publisher_node")
 
     workflow.add_conditional_edges(
         "quality_node",
         route_after_quality,
         {
-            "publisher_node": "publisher_node",
+            "publisher_node": "image_node",
             "revision_node": "revision_node",
         }
     )

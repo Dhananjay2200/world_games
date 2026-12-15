@@ -1013,7 +1013,7 @@ def image_usage(response: Response, _admin: str = Depends(require_admin)):
     from app.services.image_identity import image_report
     response.headers["Cache-Control"] = "private, no-store"
     with SessionLocal() as db:
-        return image_report(db)
+        return image_report(db, review=True)
 
 
 @router.post("/backfill-missing-images")
@@ -1023,45 +1023,35 @@ async def backfill_missing_images(limit: int = 25, _admin: str = Depends(require
     from app.services.image_identity import ImageIndex, reserve_image
     from app.services.image_service import ImageService
 
+    from app.services.cache_service import cache_service
     safe_limit = max(1, min(limit, 100))
     service = ImageService()
-    updated = 0
-    skipped = 0
+    updated = skipped = 0
     with SessionLocal() as db:
-        rows = (
-            db.query(GameArticle, GameTopic)
-            .join(GameTopic)
-            .filter(
-                GameArticle.status == "PUBLISHED",
-                GameArticle.primary_image_url.is_(None),
-            )
-            .order_by(GameArticle.id.desc())
-            .limit(safe_limit)
-            .all()
-        )
+        rows = (db.query(GameArticle.id, GameArticle.subcategory, GameTopic.name, GameArticle.title,
+                         GameArticle.category, GameArticle.content)
+                .join(GameTopic).filter(GameArticle.status == "PUBLISHED",
+                                        GameArticle.primary_image_url.is_(None))
+                .order_by(GameArticle.id.desc()).limit(safe_limit).all())
         used = ImageIndex.load(db)
-        for article, topic in rows:
-            headline = article.title if article.article_type == "NEWS" else None
-            img = await service.get_permitted_image(
-                topic.name,
-                topic.category,
-                used=used,
-                headline=headline,
-                allow_reuse=True,
-                article_content=article.content,
-            )
-            if not img or not img.get("image_url"):
+    for article_id, child, name, title, category, content in rows:
+        img = await service.get_permitted_image(child or name, category, used, title,
+                                                article_content=content)
+        with SessionLocal() as db:
+            article = db.query(GameArticle).filter_by(
+                id=article_id, status="PUBLISHED", primary_image_url=None
+            ).with_for_update().first()
+            reserved = reserve_image(db, img) if article and article.title == title else None
+            if not reserved:
                 skipped += 1
                 continue
-            reserved = reserve_image(db, img) if not img.get("allow_reuse") else img
-            if not reserved:
-                reserved = img
             article.primary_image_url = reserved["image_url"]
             article.image_hash = reserved.get("image_hash")
             article.image_caption = reserved.get("caption")
-            article.image_attribution = reserved.get("attribution")
             article.image_license = reserved.get("license")
+            article.image_attribution = reserved.get("attribution")
             used.add(reserved["image_url"], reserved.get("image_hash"))
+            db.commit()
+            cache_service.invalidate()
             updated += 1
-        db.commit()
     return {"checked": len(rows), "updated": updated, "skipped": skipped}

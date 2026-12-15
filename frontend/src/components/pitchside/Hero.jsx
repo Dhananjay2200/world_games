@@ -2,7 +2,6 @@ import { useLabels } from '../../languages';
 import React, { useRef } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
-import { STADIUM_LAYERS } from '../../data/pitchsideData';
 import { getCategoryTheme } from '../../utils/categoryColors';
 
 const EASE_OUT = [0.22, 1, 0.36, 1];
@@ -29,8 +28,7 @@ export default function Hero({
   const heroBg =
     featuredArticle?.primary_image_url ||
     featuredArticle?.image_url ||
-    featuredArticle?.image ||
-    STADIUM_LAYERS.sky;
+    featuredArticle?.image;
   const catTheme = getCategoryTheme(featuredArticle?.category || 'World Game');
   const headline = featuredArticle?.title || 'Global Game Playbooks & Breaking News';
   const summary =
@@ -51,17 +49,14 @@ export default function Hero({
         transition={{ duration: 0.65, ease: EASE_OUT }}
         className="absolute inset-0 z-0"
       >
-        <img
+        {heroBg && <img
+          key={heroBg}
           src={heroBg}
-          alt={featuredArticle?.title || 'World Game featured dispatch'}
-          onError={(e) => {
-            if (e.currentTarget.src !== STADIUM_LAYERS.sky) {
-              e.currentTarget.src = STADIUM_LAYERS.sky;
-            }
-          }}
+          alt={featuredArticle?.title || ''}
+          onError={e => { e.currentTarget.hidden = true; }}
           className="w-full h-full object-cover object-center scale-105"
           loading="eager"
-        />
+        />}
         <div
           className="absolute inset-0"
           style={{
