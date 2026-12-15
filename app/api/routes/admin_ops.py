@@ -156,6 +156,7 @@ def _default_settings() -> Dict[str, Any]:
         },
         "languages": {
             "enabledLanguages": ["en"],
+            "limitMenu": False,
             "indexingEnabled": True,
         },
         "integrations": {
@@ -564,10 +565,13 @@ def get_public_site_config():
                 defaults["general"].update(saved["general"])
             if isinstance(saved.get("ads"), dict):
                 defaults["ads"].update(saved["ads"])
+        language_settings = saved.get("languages", {}) if row and row[0] else {}
         gen = defaults["general"]
         ads = defaults["ads"]
         return {
             "ga4Id": measurement,
+            "enabledLanguages": (language_settings.get("enabledLanguages")
+                                 if language_settings.get("limitMenu") is True else None),
             "social": {
                 "youtube": (gen.get("socialYoutube") or "").strip(),
                 "instagram": (gen.get("socialInstagram") or "").strip(),
@@ -667,29 +671,62 @@ def get_admin_settings(_admin: str = Depends(require_admin)):
 @router.put("/settings")
 def save_admin_settings(payload: Dict[str, Any], _admin: str = Depends(require_admin)):
     _ensure_tables()
-    settings_data = payload.get("settings") if isinstance(payload.get("settings"), dict) else payload
+    from app.services.translation import LANGUAGES
+
+    settings_data = payload.get("settings", payload)
+    defaults = _default_settings()
+    if not isinstance(settings_data, dict) or not settings_data:
+        raise HTTPException(400, "Expected settings sections.")
+    for section, values in settings_data.items():
+        if section not in defaults or not isinstance(values, dict):
+            raise HTTPException(400, "Invalid settings section.")
+        for key, value in values.items():
+            default = defaults[section].get(key)
+            if isinstance(default, bool) and not isinstance(value, bool):
+                raise HTTPException(400, f"Invalid toggle for {key}.")
+            if isinstance(default, str) and not isinstance(value, str):
+                raise HTTPException(400, f"Enter text for {key}.")
+    languages = settings_data.get("languages", {})
+    if "enabledLanguages" in languages:
+        codes = languages["enabledLanguages"]
+        if not isinstance(codes, list) or any(not isinstance(c, str) or
+                c not in {"en", *LANGUAGES} for c in codes):
+            raise HTTPException(400, "Select supported languages.")
+        languages["enabledLanguages"] = list(dict.fromkeys(["en", *codes]))
+    notifications = settings_data.get("notifications", {})
+    recipients = notifications.get("recipientEmails", "").strip()
+    if recipients and not all(_valid_address(email.strip()) for email in recipients.split(",")):
+        raise HTTPException(400, "Check the notification email addresses.")
     integrations = settings_data.get("integrations", {})
-    if not isinstance(integrations, dict):
-        raise HTTPException(400, "Invalid integrations.")
     measurement = str(integrations.get("ga4Id") or "").strip().upper()
     if measurement and not re.fullmatch(r"G-[A-Z0-9]{4,20}", measurement):
         raise HTTPException(400, "GA4 Measurement ID must start with G- followed by letters and numbers.")
-    integrations["ga4Id"] = measurement
-    integrations["ga4Disabled"] = not measurement
+    if "ga4Id" in integrations:
+        integrations["ga4Id"] = measurement
+        integrations["ga4Disabled"] = not measurement
     pub = settings_data.get("publishing", {})
-    if not isinstance(pub, dict):
-        raise HTTPException(400, "Invalid publishing settings.")
-    for field, minimum, maximum in (("dailyTarget", 200, 2147483647), ("cadenceMinutes", 1, 1440)):
-        if field in pub:
-            try:
-                value = int(pub[field])
-            except (TypeError, ValueError):
+    hero = settings_data.get("hero", {})
+    for section, field, minimum, maximum in (
+        (pub, "dailyTarget", 200, 2147483647), (pub, "cadenceMinutes", 1, 1440),
+        (hero, "halfLifeHours", 1, 2147483647), (hero, "maxHeroHours", 1, 2147483647),
+        (notifications, "failureThreshold", 1, 2147483647),
+    ):
+        if field in section:
+            raw = str(section[field]).strip()
+            if not re.fullmatch(r"[0-9]{1,10}", raw):
                 raise HTTPException(400, f"Enter a whole number for {field}.")
-            if not minimum <= value <= maximum:
+            if not minimum <= int(raw) <= maximum:
                 raise HTTPException(400, f"{field} must be between {minimum} and {maximum}.")
-            pub[field] = value
+            section[field] = int(raw)
     db = SessionLocal()
     try:
+        raw = db.execute(text("SELECT settings_json FROM admin_platform_settings WHERE id = 1")).scalar()
+        for source in (json.loads(raw) if raw else {}, settings_data):
+            for section, values in source.items():
+                if section in defaults and isinstance(values, dict):
+                    defaults[section].update(values)
+        defaults["integrations"]["ga4Id"] = _measurement_id(defaults["integrations"])
+        settings_data = defaults
         db.execute(
             text("""
                 INSERT INTO admin_platform_settings (id, settings_json, updated_at)
@@ -962,3 +999,53 @@ def image_usage(response: Response, _admin: str = Depends(require_admin)):
     response.headers["Cache-Control"] = "private, no-store"
     with SessionLocal() as db:
         return image_report(db)
+
+
+@router.post("/backfill-missing-images")
+async def backfill_missing_images(limit: int = 25, _admin: str = Depends(require_admin)):
+    """Populate primary_image_url for published articles that currently lack an image."""
+    from app.database.models import GameArticle, GameTopic
+    from app.services.image_identity import ImageIndex, reserve_image
+    from app.services.image_service import ImageService
+
+    safe_limit = max(1, min(limit, 100))
+    service = ImageService()
+    updated = 0
+    skipped = 0
+    with SessionLocal() as db:
+        rows = (
+            db.query(GameArticle, GameTopic)
+            .join(GameTopic)
+            .filter(
+                GameArticle.status == "PUBLISHED",
+                GameArticle.primary_image_url.is_(None),
+            )
+            .order_by(GameArticle.id.desc())
+            .limit(safe_limit)
+            .all()
+        )
+        used = ImageIndex.load(db)
+        for article, topic in rows:
+            headline = article.title if article.article_type == "NEWS" else None
+            img = await service.get_permitted_image(
+                topic.name,
+                topic.category,
+                used=used,
+                headline=headline,
+                allow_reuse=True,
+            )
+            if not img or not img.get("image_url"):
+                skipped += 1
+                continue
+            reserved = reserve_image(db, img) if not img.get("allow_reuse") else img
+            if not reserved:
+                reserved = img
+            article.primary_image_url = reserved["image_url"]
+            article.image_hash = reserved.get("image_hash")
+            article.image_caption = reserved.get("caption")
+            article.image_attribution = reserved.get("attribution")
+            article.image_license = reserved.get("license")
+            used.add(reserved["image_url"], reserved.get("image_hash"))
+            updated += 1
+        db.commit()
+    return {"checked": len(rows), "updated": updated, "skipped": skipped}

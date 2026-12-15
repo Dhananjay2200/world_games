@@ -18,10 +18,10 @@ def image_key(url):
         return url.strip()
     host = (parts.hostname or "").lower()
     path = unquote(parts.path)
-    if host == "upload.wikimedia.org":
+    if host in {"upload.wikimedia.org", "thumb.wikimedia.org"}:
         if "/thumb/" in path:
             path = path.replace("/thumb/", "/", 1).rsplit("/", 1)[0]
-        return host + path.replace(" ", "_")
+        return "upload.wikimedia.org" + path.replace(" ", "_")
     if host in {"images.unsplash.com", "images.pexels.com"}:
         return host + path
     if host.endswith(".staticflickr.com"):

@@ -16,34 +16,114 @@ def plain(value):
     return " ".join(unescape(re.sub(r"<[^>]+>", "", value or "")).split())
 
 
-def queries(topic, headline):
+_NOISE_WORDS = {
+    "the", "a", "an", "and", "or", "of", "for", "to", "on", "in", "with", "at",
+    "from", "is", "as", "by", "new", "news", "how", "why", "what", "after", "vs",
+    "his", "her", "this", "that", "its", "their", "will", "has", "have", "are",
+    "announces", "announced", "reveals", "revealed", "confirms", "confirmed",
+    "launches", "launched", "release", "releases", "released", "update", "updates",
+    "patch", "notes", "million", "billion", "first", "last", "best", "top",
+    "major", "event", "season", "year", "official", "officially", "special",
+    "broadcast", "scheduled", "worldwide", "anniversary", "tournament", "global",
+    "report", "reports", "says", "details", "everything", "know", "guide", "tips",
+    "against", "returns", "win", "wins", "gaming", "game", "games", "esports",
+}
+
+_GENERIC_TOPICS = {
+    "game news", "releases", "updates", "indian gaming", "esports",
+    "guides & tips", "game profiles",
+}
+
+_TOPIC_FALLBACK_QUERIES = {
+    "esports": ["esports tournament", "esports gaming", "competitive gaming", "gaming arena", "video game"],
+    "game news": ["video game", "gaming setup", "game controller", "pc gaming", "video games"],
+    "releases": ["video game", "game controller", "pc gaming", "gaming console"],
+    "updates": ["video game", "pc gaming", "gaming setup", "game controller"],
+    "indian gaming": ["esports gaming", "mobile gaming", "pc gaming", "gaming setup"],
+    "guides & tips": ["gaming setup", "game controller", "pc gaming", "video game"],
+    "game profiles": ["video game", "pc gaming", "game controller", "gaming"],
+}
+
+
+def _extract_headline_queries(headline):
+    """Extract concise game/subject search phrases from a headline (even ALL CAPS)."""
+    cleaned = re.sub(r"\$[0-9.,]+|\b\d+(?:st|nd|rd|th)?\b", " ", headline or "")
+    cleaned = re.sub(r"[^\w\s'-]", " ", cleaned)
+    tokens = [t.strip("'-") for t in cleaned.split()]
+    keywords = [t for t in tokens if len(t) >= 2 and t.casefold() not in _NOISE_WORDS]
+    results = []
+    if len(keywords) >= 2:
+        # Pair of strongest consecutive keywords (e.g. "Mega Man", "Counter-Strike Malta")
+        for i in range(len(keywords) - 1):
+            pair = f"{keywords[i]} {keywords[i + 1]}"
+            if len(pair) >= 5:
+                results.append(pair)
+                break
+    for kw in keywords[:3]:
+        if len(kw) >= 3:
+            results.append(kw)
+    seen = set()
+    unique = []
+    for item in results:
+        key = item.casefold()
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique[:4]
+
+
+def queries(topic, headline, category=None):
     sport = topic.split("(")[0].strip() or topic
+    is_generic = sport.casefold() in _GENERIC_TOPICS
     if headline:
-        names = re.findall(r"\b[A-Z][\w'-]+(?: [A-Z][\w'-]+){0,2}", headline)
-        names = [n for n in names if n.lower() not in {sport.lower(), "the", "how", "why", "what", "news"}]
-        if names:
-            subject = re.sub(r"^(The|How|Why|What|News) ", "", max(names, key=lambda n: len(n.split())))
-            if sport.lower() not in subject.lower():
-                yield f"{subject} {sport}"[:120], subject, 0
-    for offset in range(0, 180, 30):
-        yield sport, "", offset
+        # Prefer clean extracted game/subject phrases (works for both Title Case and ALL CAPS)
+        for q in _extract_headline_queries(headline):
+            yield q[:120], q if " " in q or "-" in q else "", 0
+        if not is_generic:
+            names = re.findall(r"\b[A-Z][\w'-]+(?: [A-Z][\w'-]+){0,2}", headline)
+            names = [n for n in names if n.lower() not in {sport.lower(), "the", "how", "why", "what", "news"}]
+            if names:
+                subject = re.sub(r"^(The|How|Why|What|News) ", "", max(names, key=lambda n: len(n.split())))
+                if sport.lower() not in subject.lower():
+                    yield f"{subject} {sport}"[:120], subject, 0
+
+    if not is_generic:
+        for offset in range(0, 120, 30):
+            yield sport, "", offset
+
+    # Always cascade to curated gaming/esports fallback queries so articles never end up imageless
+    cat_key = (category or sport or "").strip().casefold()
+    fallbacks = _TOPIC_FALLBACK_QUERIES.get(cat_key) or _TOPIC_FALLBACK_QUERIES.get(sport.casefold()) or [
+        "video game", "esports", "gaming setup", "game controller", "pc gaming"
+    ]
+    for fb in fallbacks:
+        yield fb, "", 0
+    for fb in fallbacks[:2]:
+        yield fb, "", 30
 
 
 def related(term, subject, title):
     """Require evidence in provider metadata, never the generated caption."""
-    title = title.replace("_", " ").casefold()
+    title = title.replace("_", " ").replace("-", " ").casefold()
     if subject:
-        return subject.casefold() in title
+        subj = subject.replace("-", " ").casefold()
+        if subj in title:
+            return True
+        subj_words = set(re.findall(r"\w+", subj))
+        if subj_words and subj_words.issubset(set(re.findall(r"\w+", title))):
+            return True
     ignored = {"the", "a", "an", "and", "of", "for", "to", "on", "in", "with", "at",
                "from", "is", "as", "new", "news", "how", "why", "what", "after", "vs",
                "his", "her", "this", "that", "its", "their", "will", "has", "are", "by",
                "wins", "win", "returns", "first", "last", "best", "top", "against"}
-    words = set(re.findall(r"\w+", term.casefold())) - ignored
+    words = set(re.findall(r"\w+", term.replace("-", " ").casefold())) - ignored
     words = {word for word in words if not word.isdigit()}
     if len(words) > 1:
         words -= {"game", "games", "sports", "sport", "world", "team", "match"}
     if "football" in words or "soccer" in words:
         words.update(("football", "soccer"))
+    if words & {"esport", "esports", "gaming", "gamer"}:
+        words.update(("esport", "esports", "gaming", "gamer", "tournament", "controller", "pc"))
     return bool(words.intersection(re.findall(r"\w+", title)))
 
 
@@ -52,8 +132,10 @@ async def photo_hash(client, url):
     try:
         parsed = urlsplit(url)
         if parsed.scheme != "https" or parsed.hostname not in {
-            "upload.wikimedia.org", "live.staticflickr.com", "images.pexels.com",
-            "images.unsplash.com", "pd.w.org", "shared.fastly.steamstatic.com"
+            "upload.wikimedia.org", "thumb.wikimedia.org", "live.staticflickr.com",
+            "images.pexels.com", "images.unsplash.com", "pd.w.org",
+            "shared.fastly.steamstatic.com", "shared.akamai.steamstatic.com",
+            "cdn.cloudflare.steamstatic.com",
         } or parsed.port not in (None, 443) or parsed.username is not None:
             return None
         async with client.stream("GET", url, follow_redirects=False) as response:
@@ -189,6 +271,65 @@ class ImageService:
                    "attribution": f"{photo['photographer']} via Pexels | {photo['url']}",
                    "license": "Pexels License"}
 
+    async def steam_store(self, client, query, offset):
+        """Free no-key Steam Store search for game & esports official banners."""
+        if offset:
+            return
+        response = await client.get(
+            "https://store.steampowered.com/api/storesearch/",
+            params={"term": query, "l": "english", "cc": "US"},
+            timeout=5,
+        )
+        response.raise_for_status()
+        for item in (response.json().get("items") or [])[:6]:
+            appid = item.get("id")
+            name = plain(item.get("name"))
+            if not appid or not name:
+                continue
+            for variant in ("capsule_616x353.jpg", "header.jpg"):
+                url = f"https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/{variant}"
+                yield {
+                    "image_url": url,
+                    "title": name,
+                    "caption": f"{name} official artwork",
+                    "attribution": f"Valve / Steam Store | {name}",
+                    "license": "Steam Storefront Press",
+                }
+
+    async def wikipedia_images(self, client, query, offset):
+        """Free no-key Wikipedia pageimages search for games, consoles, studios, and esports."""
+        if offset:
+            return
+        response = await client.get(
+            "https://en.wikipedia.org/w/api.php",
+            params={
+                "action": "query",
+                "format": "json",
+                "generator": "search",
+                "gsrsearch": query,
+                "gsrlimit": 6,
+                "prop": "pageimages",
+                "pithumbsize": 1280,
+            },
+            timeout=5,
+        )
+        response.raise_for_status()
+        pages = response.json().get("query", {}).get("pages", {})
+        for page in sorted(pages.values(), key=lambda p: p.get("index", 0)):
+            title = plain(page.get("title"))
+            url = (page.get("thumbnail") or {}).get("source") or ""
+            if not title or not url:
+                continue
+            if re.search(r"logo|flag|icon|map|diagram|\.svg", url, re.I):
+                continue
+            yield {
+                "image_url": url,
+                "title": title,
+                "caption": title,
+                "attribution": f"Wikipedia / Wikimedia Commons | {title}",
+                "license": "Wikimedia Commons",
+            }
+
     async def _selected(self, client, image, digest):
         if image.get("tracking"):
             key = get_settings().UNSPLASH_ACCESS_KEY.strip()
@@ -200,10 +341,18 @@ class ImageService:
                 "caption": image["caption"][:500], "license": image["license"][:100],
                 "attribution": image["attribution"][:500]}
 
-    async def _choose(self, client, topic, headline, used, backups=None):
+    async def _choose(self, client, topic, headline, used, backups=None, category=None):
         tried = set()
-        for term, subject, offset in queries(topic, headline):
-            for provider in (self.unsplash, self.commons, self.wordpress, self.openverse, self.pexels):
+        for term, subject, offset in queries(topic, headline, category=category):
+            for provider in (
+                self.unsplash,
+                self.pexels,
+                self.steam_store,
+                self.wikipedia_images,
+                self.commons,
+                self.wordpress,
+                self.openverse,
+            ):
                 try:
                     async for image in provider(client, term, offset):
                         if not related(term, subject, image["title"]):
@@ -245,15 +394,12 @@ class ImageService:
     async def get_permitted_image(self, topic_name, category, used=None, headline=None,
                                   *, allow_reuse=False, archive=()):
         self._skip_unsplash = False
-        if headline and topic_name in {"Game News", "Releases", "Updates", "Indian Gaming", "Esports"}:
-            topic_name = " ".join(headline.split()[:10])
-            headline = None
         backups = [] if allow_reuse else None
         async with httpx.AsyncClient(timeout=6, headers=self.headers) as client:
             try:
                 result = await asyncio.wait_for(
-                    self._choose(client, topic_name, headline, used or ImageIndex(), backups),
-                    timeout=20 if allow_reuse else 25)
+                    self._choose(client, topic_name, headline, used or ImageIndex(), backups, category=category),
+                    timeout=25 if allow_reuse else 30)
                 if result:
                     return dict(result, allow_reuse=True) if allow_reuse else result
             except asyncio.TimeoutError:
@@ -261,6 +407,8 @@ class ImageService:
             if allow_reuse:
                 backups.extend((item, None) for item in archive
                                if related(topic_name, "", item["caption"]))
+                if not backups and archive:
+                    backups.extend((item, None) for item in archive[:5])
                 try:
                     result = await asyncio.wait_for(self._reuse(client, backups), timeout=5)
                     if result:
