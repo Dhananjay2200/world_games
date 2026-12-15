@@ -101,6 +101,7 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
             page = int(request.url.params["page"])
             pages.append(page)
             return httpx.Response(200, json={"total_pages": 5, "results": [{
+                "alt_description": "Basketball arena",
                 "urls": {"regular": f"https://images.unsplash.com/photo-{page}"},
                 "user": {"username": "sam"},
                 "links": {"download_location": f"https://api.unsplash.com/photos/{page}/download"},
@@ -126,6 +127,42 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
                     "app.services.image_service.photo_hash", return_value="b"*32):
                 image = await service._choose(client, "Basketball", None, ImageIndex())
         self.assertEqual(image["attribution"], "artist")
+
+    async def test_automatic_reuse_only_after_relevant_unique_search(self):
+        service = ImageService()
+        used = ImageIndex()
+        used.add(self.first["image_url"], self.first["image_hash"])
+        self.publish(self.first)
+        candidates = [dict(self.second, title="Mountain hiking"),
+                      dict(self.second, **self.first, title="Basketball court")]
+
+        async def photos(*args):
+            for item in candidates:
+                yield item
+
+        async def empty(*args):
+            for item in ():
+                yield item
+
+        service.unsplash = photos
+        service.commons = service.openverse = service.pexels = empty
+        with patch("app.services.image_service.photo_hash", return_value="a"*32):
+            self.assertFalse(await service.get_permitted_image("Basketball", "Team", used))
+            result = await service.get_permitted_image("Basketball", "Team", used, allow_reuse=True)
+            self.assertEqual(self.publish(result), self.first["image_url"])
+            self.assertEqual(result["attribution"], "artist")
+        candidates.append(dict(self.second, title="Basketball game"))
+        with patch("app.services.image_service.photo_hash", return_value="b"*32):
+            result = await service.get_permitted_image("Basketball", "Team", used, allow_reuse=True)
+            self.assertEqual(result["image_url"], self.second["image_url"])
+
+    async def test_archive_after_timeout(self):
+        service = ImageService()
+        archive = [dict(self.second, caption="Baseball field"), dict(self.second, caption="Basketball court")]
+        with patch.object(service, "_choose", side_effect=TimeoutError), patch(
+                "app.services.image_service.photo_hash", return_value="b"*32):
+            result = await service.get_permitted_image("Basketball", "Team", allow_reuse=True, archive=archive)
+        self.assertEqual(result["caption"], "Basketball court")
 
     async def test_repair(self):
         self.publish(self.first)

@@ -109,7 +109,10 @@ class PublisherService:
 
         # 3. Create Article Row
         # If it's a NEWS article, we ALWAYS add a brand-new row so old playbooks are preserved
-        image_data = reserve_image(self.db, image_data)
+        # Automated searches already prefer unique images. Keep a relevant photo
+        # even when another worker publishes it between lookup and commit.
+        if not image_data.get("allow_reuse"):
+            image_data = reserve_image(self.db, image_data)
         article = GameArticle(
             topic_id=topic.id,
             article_type=article_type,

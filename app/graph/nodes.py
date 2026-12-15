@@ -208,10 +208,24 @@ async def image_node(state: WorldGamesState) -> Dict[str, Any]:
     service = ImageService()
     with SessionLocal() as db:
         used = ImageIndex.load(db)
+        # Archived Unsplash URLs lack the download tracking link required for a new use.
+        archive = [
+            {"image_url": url, "caption": caption, "attribution": credit, "license": license_name}
+            for url, caption, credit, license_name in db.query(
+                GameArticle.primary_image_url, GameArticle.image_caption,
+                GameArticle.image_attribution, GameArticle.image_license
+            ).join(GameTopic).filter(
+                GameTopic.name == topic["name"], GameArticle.status == "PUBLISHED",
+                GameArticle.primary_image_url.isnot(None),
+                ~GameArticle.primary_image_url.contains("images.unsplash.com"),
+            ).order_by(GameArticle.id.desc()).limit(30)
+            if caption and credit and license_name
+        ]
     headline = None
     if state.get("article_type") == "NEWS":
         headline = state.get("news_angle") or state.get("article", {}).get("title")
-    image_data = await service.get_permitted_image(topic["name"], topic["category"], used, headline)
+    image_data = await service.get_permitted_image(topic["name"], topic["category"], used, headline,
+                                                   allow_reuse=True, archive=archive)
     return {"image": image_data}
 
 

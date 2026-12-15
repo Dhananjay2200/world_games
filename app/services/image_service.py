@@ -29,6 +29,24 @@ def queries(topic, headline):
         yield sport, "", offset
 
 
+def related(term, subject, title):
+    """Require evidence in provider metadata, never the generated caption."""
+    title = title.replace("_", " ").casefold()
+    if subject:
+        return subject.casefold() in title
+    ignored = {"the", "a", "an", "and", "of", "for", "to", "on", "in", "with", "at",
+               "from", "is", "as", "new", "news", "how", "why", "what", "after", "vs",
+               "his", "her", "this", "that", "its", "their", "will", "has", "are", "by",
+               "wins", "win", "returns", "first", "last", "best", "top", "against"}
+    words = set(re.findall(r"\w+", term.casefold())) - ignored
+    words = {word for word in words if not word.isdigit()}
+    if len(words) > 1:
+        words -= {"game", "games", "sports", "sport", "world", "team", "match"}
+    if "football" in words or "soccer" in words:
+        words.update(("football", "soccer"))
+    return bool(words.intersection(re.findall(r"\w+", title)))
+
+
 async def photo_hash(client, url):
     # Do not download arbitrary URLs from provider results or old article records.
     try:
@@ -150,30 +168,41 @@ class ImageService:
                    "attribution": f"{photo['photographer']} via Pexels | {photo['url']}",
                    "license": "Pexels License"}
 
-    async def _choose(self, client, topic, headline, used):
+    async def _selected(self, client, image, digest):
+        if image.get("tracking"):
+            key = get_settings().UNSPLASH_ACCESS_KEY.strip()
+            tracked = await client.get(image["tracking"], headers={
+                "Authorization": f"Client-ID {key}", "Accept-Version": "v1",
+            }, follow_redirects=False, timeout=4)
+            tracked.raise_for_status()
+        return {"image_url": image["image_url"], "image_hash": digest,
+                "caption": image["caption"][:500], "license": image["license"][:100],
+                "attribution": image["attribution"][:500]}
+
+    async def _choose(self, client, topic, headline, used, backups=None):
         tried = set()
         for term, subject, offset in queries(topic, headline):
             for provider in (self.unsplash, self.commons, self.openverse, self.pexels):
                 try:
                     async for image in provider(client, term, offset):
-                        if subject and subject.casefold() not in image["title"].replace("_", " ").casefold():
+                        if not related(term, subject, image["title"]):
                             continue
                         url = image.get("image_url")
-                        if not url or len(url) > 1000 or url in tried or used.match(url):
+                        if not url or len(url) > 1000 or url in tried:
                             continue
                         tried.add(url)
+                        if used.match(url):
+                            if backups is not None and len(backups) < 12:
+                                backups.append((image, None))
+                            continue
                         digest = await photo_hash(client, url)
-                        if digest and not used.match(url, digest):
-                            if image.get("tracking"):
-                                key = get_settings().UNSPLASH_ACCESS_KEY.strip()
-                                tracked = await client.get(image["tracking"], headers={
-                                    "Authorization": f"Client-ID {key}", "Accept-Version": "v1",
-                                }, follow_redirects=False, timeout=4)
-                                tracked.raise_for_status()
-                            return {"image_url": url, "image_hash": digest,
-                                    "caption": image["caption"][:500],
-                                    "license": image["license"][:100],
-                                    "attribution": image["attribution"][:500]}
+                        if not digest:
+                            continue
+                        if used.match(url, digest):
+                            if backups is not None and len(backups) < 12:
+                                backups.append((image, digest))
+                            continue
+                        return await self._selected(client, image, digest)
                 except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError) as exc:
                     if provider == self.unsplash:
                         self._skip_unsplash = True
@@ -182,17 +211,39 @@ class ImageService:
                     logger.debug(f"Image provider {provider.__name__}: {type(exc).__name__}")
         return {}
 
-    async def get_permitted_image(self, topic_name, category, used=None, headline=None):
+    async def _reuse(self, client, backups):
+        for image, digest in backups:
+            digest = digest or await photo_hash(client, image["image_url"])
+            if digest:
+                try:
+                    return await self._selected(client, image, digest)
+                except httpx.HTTPError:
+                    continue
+        return {}
+
+    async def get_permitted_image(self, topic_name, category, used=None, headline=None,
+                                  *, allow_reuse=False, archive=()):
         self._skip_unsplash = False
         if headline and topic_name in {"Game News", "Releases", "Updates", "Indian Gaming", "Esports"}:
-            # These are feed sections, so use the actual headline for image discovery.
             topic_name = " ".join(headline.split()[:10])
             headline = None
+        backups = [] if allow_reuse else None
         async with httpx.AsyncClient(timeout=6, headers=self.headers) as client:
             try:
-                return await asyncio.wait_for(
-                    self._choose(client, topic_name, headline, used or ImageIndex()), timeout=25)
+                result = await asyncio.wait_for(
+                    self._choose(client, topic_name, headline, used or ImageIndex(), backups),
+                    timeout=20 if allow_reuse else 25)
+                if result:
+                    return dict(result, allow_reuse=True) if allow_reuse else result
             except asyncio.TimeoutError:
                 logger.warning("Image search timed out for %s", topic_name)
-                return {}
-
+            if allow_reuse:
+                backups.extend((item, None) for item in archive
+                               if related(topic_name, "", item["caption"]))
+                try:
+                    result = await asyncio.wait_for(self._reuse(client, backups), timeout=5)
+                    if result:
+                        return dict(result, allow_reuse=True)
+                except asyncio.TimeoutError:
+                    logger.warning("Image fallback timed out for %s", topic_name)
+            return {}
