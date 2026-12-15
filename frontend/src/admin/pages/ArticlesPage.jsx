@@ -9,7 +9,6 @@ import {
   Pin,
   RefreshCw,
   Search,
-  ShieldAlert,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -406,9 +405,6 @@ export default function ArticlesPage({
                           </button>
                           <button type="button" title="Replace image" onClick={() => perform(() => onAction('image', [a.id]), 'Image updated.')} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
                             <ImageIcon className="w-4 h-4" />
-                          </button>
-                          <button type="button" title="Quality report" onClick={() => notify(`Quality score: ${a.score ?? 'N/A'}`)} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
-                            <ShieldAlert className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
