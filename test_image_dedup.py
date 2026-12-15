@@ -145,7 +145,7 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
                 yield item
 
         service.unsplash = photos
-        service.commons = service.openverse = service.pexels = empty
+        service.commons = service.wordpress = service.openverse = service.pexels = empty
         with patch("app.services.image_service.photo_hash", return_value="a"*32):
             self.assertFalse(await service.get_permitted_image("Basketball", "Team", used))
             result = await service.get_permitted_image("Basketball", "Team", used, allow_reuse=True)
@@ -163,6 +163,30 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
                 "app.services.image_service.photo_hash", return_value="b"*32):
             result = await service.get_permitted_image("Basketball", "Team", allow_reuse=True, archive=archive)
         self.assertEqual(result["caption"], "Basketball court")
+
+    @patch("app.services.image_service.get_settings")
+    async def test_wordpress_directory(self, settings):
+        settings.return_value.UNSPLASH_ACCESS_KEY = ""
+        service = ImageService()
+        item = {"url": "https://pd.w.org/2025/01/court.jpg", "source": "wordpress",
+                "license": "cc0", "creator": "Sam", "title": "Basketball court",
+                "foreign_landing_url": "https://wordpress.org/photos/photo/court/"}
+
+        def respond(request):
+            if request.url.host == "commons.wikimedia.org":
+                return httpx.Response(503)
+            self.assertEqual(request.url.params["source"], "wordpress")
+            self.assertNotIn("category", request.url.params)
+            return httpx.Response(200, json={"results": [
+                dict(item, license="by-nc"), dict(item, url="https://example.org/a.jpg"),
+                dict(item, title="Ski slope", url="https://pd.w.org/slope.jpg"), item]})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            with patch("app.services.image_service.photo_hash", return_value="c"*32) as fetch:
+                image = await service._choose(client, "Basketball", None, ImageIndex())
+        fetch.assert_awaited_once_with(client, item["url"])
+        self.assertEqual(image["license"], "CC0")
+        self.assertIn("Sam via WordPress Photo Directory", image["attribution"])
 
     async def test_repair(self):
         self.publish(self.first)

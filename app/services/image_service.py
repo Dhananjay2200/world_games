@@ -53,7 +53,7 @@ async def photo_hash(client, url):
         parsed = urlsplit(url)
         if parsed.scheme != "https" or parsed.hostname not in {
             "upload.wikimedia.org", "live.staticflickr.com", "images.pexels.com",
-            "images.unsplash.com", "shared.fastly.steamstatic.com"
+            "images.unsplash.com", "pd.w.org", "shared.fastly.steamstatic.com"
         } or parsed.port not in (None, 443) or parsed.username is not None:
             return None
         async with client.stream("GET", url, follow_redirects=False) as response:
@@ -138,6 +138,27 @@ class ImageService:
                    "attribution": f"{artist or 'Public domain'} via Wikimedia Commons | {title}",
                    "license": lic}
 
+    async def wordpress(self, client, query, offset):
+        # Directory photos often have no Openverse category, unlike Flickr.
+        if offset:
+            return
+        response = await client.get("https://api.openverse.org/v1/images/", params={
+            "q": query, "source": "wordpress", "license": "cc0", "page_size": 20,
+        }, timeout=4)
+        response.raise_for_status()
+        for item in response.json().get("results", []):
+            url = item.get("url") or ""
+            title = plain(item.get("title"))
+            page = item.get("foreign_landing_url") or ""
+            if (item.get("source") != "wordpress" or item.get("license") != "cc0"
+                    or not title or not url.startswith("https://pd.w.org/")
+                    or not page.startswith("https://wordpress.org/photos/photo/")):
+                continue
+            artist = plain(item.get("creator")) or "Contributor"
+            yield {"image_url": url, "title": title, "caption": title,
+                   "attribution": f"{artist} via WordPress Photo Directory | {page}",
+                   "license": "CC0"}
+
     async def openverse(self, client, query, offset):
         response = await client.get("https://api.openverse.org/v1/images/", params={
             "q": query, "license": "by,by-sa,cc0,pdm", "page_size": 30,
@@ -182,7 +203,7 @@ class ImageService:
     async def _choose(self, client, topic, headline, used, backups=None):
         tried = set()
         for term, subject, offset in queries(topic, headline):
-            for provider in (self.unsplash, self.commons, self.openverse, self.pexels):
+            for provider in (self.unsplash, self.commons, self.wordpress, self.openverse, self.pexels):
                 try:
                     async for image in provider(client, term, offset):
                         if not related(term, subject, image["title"]):
