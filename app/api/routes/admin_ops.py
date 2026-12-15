@@ -634,6 +634,20 @@ def get_ad_image(filename: str):
     return FileResponse(target)
 
 
+_GENERATED_IMAGES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "static", "generated_images"))
+
+
+@router.get("/public/generated-image/{filename}")
+def get_generated_image(filename: str):
+    safe_name = os.path.basename(filename or "")
+    if not safe_name or safe_name != filename:
+        raise HTTPException(status_code=400, detail="Invalid filename.")
+    target = os.path.abspath(os.path.join(_GENERATED_IMAGES_DIR, safe_name))
+    if not target.startswith(_GENERATED_IMAGES_DIR + os.sep) or not os.path.isfile(target):
+        raise HTTPException(status_code=404, detail="Generated image not found.")
+    return FileResponse(target, media_type="image/webp")
+
+
 @router.delete("/settings/ad-image")
 def delete_ad_image(url: str = "", _admin: str = Depends(require_admin)):
     prefix = "/api/v1/admin-ops/public/ad-image/"
@@ -1033,6 +1047,7 @@ async def backfill_missing_images(limit: int = 25, _admin: str = Depends(require
                 used=used,
                 headline=headline,
                 allow_reuse=True,
+                article_content=article.content,
             )
             if not img or not img.get("image_url"):
                 skipped += 1

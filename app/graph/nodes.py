@@ -224,8 +224,15 @@ async def image_node(state: WorldGamesState) -> Dict[str, Any]:
     headline = None
     if state.get("article_type") == "NEWS":
         headline = state.get("news_angle") or state.get("article", {}).get("title")
-    image_data = await service.get_permitted_image(topic["name"], topic["category"], used, headline,
-                                                   allow_reuse=True, archive=archive)
+    image_data = await service.get_permitted_image(
+        topic["name"],
+        topic["category"],
+        used,
+        headline,
+        allow_reuse=True,
+        archive=archive,
+        article_content=state.get("article", {}).get("content"),
+    )
     return {"image": image_data}
 
 

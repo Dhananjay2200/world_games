@@ -1,15 +1,23 @@
 """Discover attributable photos and reject reused or unsuitable candidates."""
 import asyncio
+import base64
 from html import unescape
+from io import BytesIO
+import os
 import re
 from urllib.parse import urlsplit
+import uuid
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.config import get_settings
 from app.services.image_identity import ImageIndex, fingerprint
 from app.utils.logging import logger
+
+_GENERATED_IMAGES_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "static", "generated_images")
+)
 
 
 def plain(value):
@@ -433,8 +441,110 @@ class ImageService:
                     continue
         return {}
 
+    @staticmethod
+    def _build_ai_image_prompt(topic_name, category, headline=None, article_content=None):
+        """Build a Section 12 compliant editorial-illustration prompt from article content."""
+        raw_subject = plain(headline or topic_name or category or "Video gaming and esports")
+        raw_snippet = ""
+        if article_content:
+            stripped = re.sub(r"[#*_`>\[\]()]+", " ", plain(article_content))
+            raw_snippet = " ".join(stripped.split()[:25])
+        # Strip words that can trigger image-safety false positives on gaming news
+        unsafe_re = re.compile(
+            r"\b(?:kill\w*|shoot\w*|gun\w*|weapon\w*|war\w*|blood\w*|violen\w*|attack\w*|fight\w*|combat\w*|dead\w*|death\w*|battle\w*)\b",
+            re.I,
+        )
+        safe_theme = unsafe_re.sub("action", f"{raw_subject} {raw_snippet}").strip()[:180]
+        return (
+            f"Editorial digital illustration of {safe_theme}, "
+            "modern gaming art with purple and green lights, no text"
+        )[:360]
+
+    @staticmethod
+    def _save_generated_webp(raw_bytes: bytes) -> tuple[str, str]:
+        """Validate, strip EXIF, resize to 1200x675 WebP, and save to static/generated_images."""
+        digest = fingerprint(raw_bytes)
+        os.makedirs(_GENERATED_IMAGES_DIR, exist_ok=True)
+        fname = f"ai-{uuid.uuid4().hex[:14]}.webp"
+        out_path = os.path.join(_GENERATED_IMAGES_DIR, fname)
+        with Image.open(BytesIO(raw_bytes)) as img:
+            clean = ImageOps.exif_transpose(img).convert("RGB")
+            clean = ImageOps.fit(clean, (1200, 675), method=Image.Resampling.LANCZOS)
+            clean.save(out_path, format="WEBP", quality=85, method=6)
+        return fname, digest
+
+    async def generate_ai_image(self, client, topic_name, category, headline=None, article_content=None):
+        """Section 12 Order 3: Generate an editorial illustration via NVIDIA NIM (or AWS L4 backup)."""
+        settings = get_settings()
+        prompt = self._build_ai_image_prompt(topic_name, category, headline, article_content)
+        raw_bytes = None
+        provider_label = "NVIDIA NIM"
+
+        nvidia_key = (settings.NVIDIA_API_KEY or "").strip()
+        image_model = (settings.NVIDIA_IMAGE_MODEL or "black-forest-labs/flux-3-image-klein").strip()
+        if nvidia_key and nvidia_key != "nvapi-placeholder" and image_model:
+            safe_fallback = (
+                f"Editorial digital illustration of a {plain(category or topic_name or 'esports gaming')} arena "
+                "with purple and green lights, modern gaming art, no text"
+            )
+            for attempt_prompt in (prompt, safe_fallback):
+                try:
+                    resp = await client.post(
+                        f"https://ai.api.nvidia.com/v1/genai/{image_model}",
+                        headers={"Authorization": f"Bearer {nvidia_key}", "Accept": "application/json"},
+                        json={"prompt": attempt_prompt, "width": 1024, "height": 576},
+                        timeout=30,
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    b64 = (
+                        ((data.get("artifacts") or [{}])[0]).get("base64")
+                        or ((data.get("data") or [{}])[0]).get("b64_json")
+                    )
+                    if b64:
+                        raw_bytes = base64.b64decode(b64)
+                        break
+                except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+                    logger.warning("NVIDIA NIM AI image generation failed: %s", exc)
+                    break
+
+        if raw_bytes is None and (settings.AWS_L4_IMAGE_ENDPOINT or "").strip():
+            try:
+                resp = await client.post(
+                    settings.AWS_L4_IMAGE_ENDPOINT.strip(),
+                    json={"prompt": prompt, "width": 1024, "height": 576},
+                    timeout=30,
+                )
+                resp.raise_for_status()
+                ctype = resp.headers.get("content-type", "")
+                if ctype.startswith("image/"):
+                    raw_bytes = resp.content
+                else:
+                    data = resp.json()
+                    b64 = data.get("image") or ((data.get("artifacts") or [{}])[0]).get("base64")
+                    if b64:
+                        raw_bytes = base64.b64decode(b64)
+                provider_label = "AWS L4"
+            except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+                logger.warning("AWS L4 backup AI image generation failed: %s", exc)
+
+        if not raw_bytes:
+            return {}
+        try:
+            fname, digest = await asyncio.to_thread(self._save_generated_webp, raw_bytes)
+        except (ValueError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            logger.warning("Failed to process generated AI image: %s", exc)
+            return {}
+        return {
+            "image_url": f"/api/v1/admin-ops/public/generated-image/{fname}",
+            "image_hash": digest,
+            "caption": "AI-generated illustration",
+            "license": "AI-generated illustration",
+            "attribution": f"AI-generated illustration ({provider_label})",
+        }
+
     async def get_permitted_image(self, topic_name, category, used=None, headline=None,
-                                  *, allow_reuse=False, archive=()):
+                                  *, allow_reuse=False, archive=(), article_content=None):
         self._skip_unsplash = False
         backups = [] if allow_reuse else None
         async with httpx.AsyncClient(timeout=6, headers=self.headers) as client:
@@ -446,6 +556,18 @@ class ImageService:
                     return dict(result, allow_reuse=True) if allow_reuse else result
             except asyncio.TimeoutError:
                 logger.warning("Image search timed out for %s", topic_name)
+
+            # Section 12 Order 3 & D7: If no stock/free image fits, generate an AI illustration from article content
+            try:
+                ai_result = await asyncio.wait_for(
+                    self.generate_ai_image(client, topic_name, category, headline=headline, article_content=article_content),
+                    timeout=35,
+                )
+                if ai_result:
+                    return ai_result
+            except asyncio.TimeoutError:
+                logger.warning("AI image generation timed out for %s", topic_name)
+
             if allow_reuse:
                 backups.extend((item, None) for item in archive
                                if related(topic_name, "", item["caption"]))
