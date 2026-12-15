@@ -158,6 +158,9 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
       article_type: news ? 'NEWS' : 'PLAYBOOK', news_angle: news ? brief : undefined,
     });
     const run = data.workflow_result;
+    if (run?.status === 'DUPLICATE_REJECTED') {
+      throw new Error('This story already exists. Check Articles or use a different brief.');
+    }
     if (!run?.published_article_id) throw new Error(run?.status || 'Workflow did not save an article.');
     await loadAll({ silent: true });
     return run.article_title + ' (' + run.status + ')';

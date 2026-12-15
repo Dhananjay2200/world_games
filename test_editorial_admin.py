@@ -383,6 +383,35 @@ class EditorialTests(TestCase):
         with self.session() as db:
             self.assertEqual(db.query(admin_ops.AutomationState).one().interval_seconds, 720)
 
+    def test_generate_news_draft_and_repeat(self):
+        from app.graph import nodes
+        from app.database.models import GameArticle
+        self.enterContext(patch.object(nodes, "SessionLocal", self.session))
+        research = self.enterContext(patch.object(nodes.ResearchService, "gather_full_research", return_value={}))
+        self.enterContext(patch.object(nodes.WriterService, "generate_game_article", return_value={
+            "title": "Chess tournament schedule", "summary": "Schedule", "content": "Sample body"}))
+        self.enterContext(patch.object(nodes.SEOService, "generate_seo_metadata", return_value={"slug":"generic"}))
+        self.enterContext(patch.object(nodes.ImageService, "get_permitted_image", return_value={}))
+        self.enterContext(patch.object(nodes.EvaluatorService, "evaluate_article",
+                                      return_value={"passed": True, "overall_score": 9}))
+        payload = {"name": "Game News", "category": "Game News", "article_type": "NEWS",
+                   "mode": "draft", "news_angle": "Report the latest official FIDE World Chess Championship schedule"}
+        def run():
+            response = self.client.post("/api/v1/workflow/run", json=payload)
+            self.assertEqual(response.status_code, 200, response.text)
+            return response.json()["workflow_result"]
+        result = run()
+        self.assertEqual(result["status"], "DRAFT")
+        with self.session() as db:
+            article = db.get(GameArticle, result["published_article_id"])
+            self.assertEqual(article.category, "Game News")
+            self.assertIsNone(article.published_at)
+            self.assertIn("fide-world-chess", article.slug)
+        self.assertEqual(run()["status"], "DUPLICATE_REJECTED")
+        self.assertEqual(research.await_count, 1)
+        payload["news_angle"] += " and qualifying rules"
+        self.assertEqual(run()["status"], "DRAFT")
+
     def test_generation_mode(self):
         with patch("app.api.routes.workflow.run_single_game_workflow", return_value={"status": "DRAFT"}) as run:
             response = self.client.post("/api/v1/workflow/run", json={"name": "Example", "mode": "draft"})

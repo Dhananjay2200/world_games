@@ -3,6 +3,8 @@ LangGraph Nodes for WorldGames AI Pipeline.
 """
 
 import json
+import hashlib
+import re
 from typing import Dict, Any
 from app.graph.state import WorldGamesState
 from app.services.discovery_service import DiscoveryService, generate_canonical_key
@@ -54,6 +56,14 @@ def _reject_story(db):
     return {"is_duplicate": True, "status": "DUPLICATE_REJECTED"}
 
 
+def news_slug(topic, angle):
+    # Match the full brief even when two headlines start with the same words.
+    key = re.sub(r"[\W_]+", "-", f"{topic} news {angle}".casefold()).strip("-")
+    if len(key) > 280:
+        return key[:260] + "-" + hashlib.sha256(key.encode()).hexdigest()[:16]
+    return key
+
+
 async def deduplicate_node(state: WorldGamesState) -> Dict[str, Any]:
     """
     Node 2: Deduplication Gate.
@@ -67,13 +77,11 @@ async def deduplicate_node(state: WorldGamesState) -> Dict[str, Any]:
     db = SessionLocal()
     try:
         if article_type == "NEWS":
-            news_angle = state.get("news_angle", "Breaking News")
-            news_slug_check = generate_canonical_key(f"{topic.get('name', '')} news {news_angle}")
-            # Check if this exact news article already exists
-            existing_news = db.query(GameArticle).filter(
-                GameArticle.slug.ilike(f"%{news_slug_check[:40]}%")
+            news_angle = state.get("news_angle")
+            existing_news = news_angle and db.query(GameArticle.id).filter(
+                GameArticle.article_type == "NEWS",
+                GameArticle.slug == news_slug(topic["name"], news_angle),
             ).first()
-
             if existing_news:
                 logger.warning(f"[Workflow] Duplicate news story detected: '{news_angle}'. Ending pipeline.")
                 return _reject_story(db)
@@ -196,6 +204,10 @@ async def seo_node(state: WorldGamesState) -> Dict[str, Any]:
         country=topic.get("origin_country", "Global"),
         summary=article["summary"],
     )
+    if article_type == "NEWS":
+        seo_data["slug"] = news_slug(topic["name"], state.get("news_angle") or article["title"])
+    else:
+        seo_data["slug"] = seo_data["slug"][:290]
     reading_time = service.calculate_reading_time(article["content"])
     seo_data["reading_time_minutes"] = reading_time
     return {"seo": seo_data}

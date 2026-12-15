@@ -3,7 +3,8 @@ import { CheckCircle2, Sparkles } from 'lucide-react';
 
 export default function GeneratePage({ categories = [], onTriggerGenerate }) {
   const [brief, setBrief] = useState('');
-  const [category, setCategory] = useState(categories[0] || 'Indigenous, Folk & Traditional Games');
+  const [selected, setCategory] = useState('');
+  const category = categories.includes(selected) ? selected : categories[0] || '';
   const [mode, setMode] = useState('publish');
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -13,7 +14,10 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
 
   const handleRun = async (e) => {
     e.preventDefault();
-    if (!brief.trim()) return;
+    if (running || !category) return;
+    if (!brief.trim()) return setResult('Failed: Enter a brief.');
+    if (brief.trim().length > 255) return setResult('Failed: Use up to 255 characters.');
+    setBulkMsg('');
     setRunning(true);
     setProgress(0);
     setResult('');
@@ -41,6 +45,7 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
         </h2>
         <input
           type="text"
+          disabled={running}
           required
           value={brief}
           onChange={(e) => setBrief(e.target.value)}
@@ -48,34 +53,35 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
           className="h-11 w-full rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-4 text-sm outline-none"
         />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <select value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-sm">
-            {(categories.length ? categories : ['Indigenous, Folk & Traditional Games']).map((c) => (
+          <select disabled={running} value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-sm">
+            {!category && <option value="">Waiting for categories. Refresh if unavailable.</option>}
+            {categories.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
-          <select value={mode} onChange={(e) => setMode(e.target.value)} className="h-11 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-sm">
+          <select disabled={running} value={mode} onChange={(e) => setMode(e.target.value)} className="h-11 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-sm">
             <option value="publish">Publish if quality passes</option>
             <option value="buffer">Add to buffer (Ready)</option>
             <option value="draft">Save as draft</option>
           </select>
         </div>
 
-        <button type="submit" disabled={running} className="h-11 rounded-[12px] bg-[#7C3AED] px-6 text-sm font-semibold text-white cursor-pointer disabled:opacity-50">
+        <button type="submit" disabled={running || !category} className="h-11 rounded-[12px] bg-[#7C3AED] px-6 text-sm font-semibold text-white cursor-pointer disabled:opacity-50">
           {running ? 'Generating…' : 'Run Engine'}
         </button>
 
         {running && (
           <div className="pt-4 flex flex-col items-center gap-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-6">
             <img src="/brand/loader.svg" alt="" className="w-16 h-16" />
-            <div className="w-full max-w-md h-2 rounded-full bg-[var(--wg-surface)] overflow-hidden">
+            {progress > 0 && <div className="w-full max-w-md h-2 rounded-full bg-[var(--wg-surface)] overflow-hidden">
               <div className="h-full bg-[#A3E635] transition-all duration-300" style={{ width: `${progress}%` }} />
-            </div>
+            </div>}
             <p className="text-xs text-[var(--wg-muted)]">Running research → write → gate → image…</p>
           </div>
         )}
 
         {result && (
-          <p className="text-xs font-semibold text-[#A3E635] flex items-center gap-1.5">
+          <p role="status" className={`text-xs font-semibold flex items-center gap-1.5 ${result.startsWith('Failed') ? 'text-rose-400' : 'text-[#A3E635]'}`}>
             {!result.startsWith('Failed') && <CheckCircle2 className="w-4 h-4" />} {result}
           </p>
         )}
@@ -85,7 +91,10 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
         onSubmit={async e => {
           e.preventDefault();
           const lines = bulkText.split('\n').map(l => l.trim()).filter(Boolean);
-          if (!lines.length || running) return;
+          if (running || !category) return;
+          if (!lines.length) return setBulkMsg('Enter at least one brief.');
+          const longLine = lines.findIndex(line => line.length > 255);
+          if (longLine !== -1) return setBulkMsg('Brief ' + (longLine + 1) + ' exceeds 255 characters.');
           if (lines.length > 50) return setBulkMsg('Enter at most 50 briefs.');
           setRunning(true);
           setResult('');
@@ -111,7 +120,7 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
           className="w-full rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-3.5 text-sm outline-none"
         />
         <div className="flex items-center justify-between">
-          <button type="submit" disabled={running} className="h-10 rounded-[12px] bg-[#7C3AED] px-5 text-xs font-semibold text-white cursor-pointer">
+          <button type="submit" disabled={running || !category} className="h-10 rounded-[12px] bg-[#7C3AED] px-5 text-xs font-semibold text-white cursor-pointer">
             Run bulk briefs
           </button>
           {bulkMsg && <span className="text-xs font-semibold text-[#A3E635]">{bulkMsg}</span>}
