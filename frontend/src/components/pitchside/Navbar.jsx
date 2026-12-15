@@ -81,6 +81,7 @@ function ThemedDropdown({
               key={opt.value}
               type="button"
               role="option"
+              lang={opt.lang}
               aria-selected={active}
               onClick={() => {
                 onChange?.(opt.value);
@@ -112,7 +113,12 @@ function ThemedDropdown({
       >
         <span className="flex items-center gap-1.5 min-w-0">
           {Icon && <Icon className={`w-3.5 h-3.5 shrink-0 ${iconClass}`} aria-hidden="true" />}
-          <span className="truncate">{current?.label}</span>
+          {current?.lang ? (
+            <>
+              <span lang={current.lang} className="hidden xl:inline">{current.label}</span>
+              <span className="uppercase xl:hidden">{current.lang}</span>
+            </>
+          ) : <span className="truncate">{current?.label}</span>}
         </span>
         <ChevronDown
           className={`w-3.5 h-3.5 text-[var(--wg-muted)] shrink-0 transition-transform duration-150 ${
@@ -264,17 +270,18 @@ export default function Navbar({
 
           {/* Category Dropdown, Region Dropdown, Search, Theme Toggle & Sign-In */}
           <div className="flex items-center gap-2">
-            <label className="relative flex h-11 items-center justify-center rounded-xl focus-within:ring-2 focus-within:ring-violet-500 border border-[var(--wg-border)] bg-[var(--wg-surface)] gap-1.5 px-2.5 text-xs">
-              <Globe2 className="h-4 w-4 text-[#7C3AED]" />
-              <span className="hidden xl:inline">{labels.name}</span>
-              <span className="uppercase xl:hidden">{language}</span>
-              <select aria-label="Language" value={language} onChange={event => onLanguage(event.target.value)}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" dir="ltr">
-                {Object.entries(languages).map(([code, entry]) => (
-                  <option key={code} value={code} lang={code}>{entry.name}</option>
-                ))}
-              </select>
-            </label>
+            <ThemedDropdown
+              label="Language"
+              value={language}
+              onChange={onLanguage}
+              icon={Globe2}
+              iconClass="text-[#7C3AED]"
+              align="right"
+              triggerClass="h-11 px-2 sm:px-2.5"
+              options={Object.entries(languages).map(([code, entry]) => ({
+                value: code, label: entry.name, lang: code,
+              }))}
+            />
             {/* Category Dropdown (Desktop) */}
             <ThemedDropdown
               label="Filter by category"
