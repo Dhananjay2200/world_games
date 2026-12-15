@@ -30,6 +30,8 @@ services:
       - DATABASE_URL=postgresql+psycopg2://postgres:${POSTGRES_PASSWORD:-Dk#22000}@postgres:5432/world_games_ai
       - DB_POOL_SIZE=50
       - DB_MAX_OVERFLOW=100
+      - LECTO_API_KEY=${LECTO_API_KEY:-}
+      - LECTO_CHARACTER_LIMIT=${LECTO_CHARACTER_LIMIT:-450000}
       - NVIDIA_API_KEY=${NVIDIA_API_KEY}
       - NVIDIA_MODEL_NAME=nvidia/nemotron-3.5-bolt-e4b
     depends_on:

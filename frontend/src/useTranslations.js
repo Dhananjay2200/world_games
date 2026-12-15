@@ -57,6 +57,10 @@ export function useTranslations(language, route, articles, article) {
         const path = '/api/v1/articles/id/' + article.id + '/translation/' + language;
         for (let i = 0; i < 6 && !signal.aborted; i++) {
           const response = await fetch(apiUrl(path), { method: 'POST', signal });
+          if (response.status === 422) {
+            update({}, 'unsupported');
+            return;
+          }
           if (response.status === 429) {
             update({}, 'quota');
             return;

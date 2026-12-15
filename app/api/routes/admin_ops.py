@@ -205,6 +205,7 @@ def _integration_status() -> List[Dict[str, Any]]:
         ("APITube News", getattr(s, "API_TUBE_KEY", "") or os.getenv("API_TUBE_KEY", "")),
         ("Unsplash Media", getattr(s, "UNSPLASH_ACCESS_KEY", "") or os.getenv("UNSPLASH_ACCESS_KEY", "")),
         ("Pexels Media", getattr(s, "PEXELS_API_KEY", "") or os.getenv("PEXELS_API_KEY", "")),
+        ("Lecto Translation", s.LECTO_API_KEY),
         ("SMTP Mailer", s.SMTP_HOST),
     ]
     return [

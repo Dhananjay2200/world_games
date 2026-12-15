@@ -312,10 +312,56 @@ class EditorialTests(TestCase):
         self.client.headers.pop("Authorization")
         self.assertEqual(self.client.get(url).status_code, 401)
 
+    def test_lecto_translation_targets_cache_and_cap(self):
+        from app.services import translation
+        from app.database.models import GameArticle
+        self.enterContext(patch.object(translation, "SessionLocal", self.session))
+        self.enterContext(patch.object(translation, "_lecto_cache", None))
+        config = self.enterContext(patch.object(translation, "get_settings")).return_value
+        config.LECTO_API_KEY = "test-key"
+        config.LECTO_CHARACTER_LIMIT = 19
+        config.GOOGLE_TRANSLATE_API_KEY = "unused"
+        client = self.enterContext(patch.object(translation.httpx, "Client")).return_value.__enter__.return_value
+        client.get.return_value.json.return_value = {"languages": [
+            {"language_code": code, "support_target": code != "te"} for code in translation.LANGUAGES]}
+        client.post.return_value.json.return_value = {
+            "translations": [{"to": "gu", "translated": ["Title GU", "Content GU"]}]}
+        with self.session() as db:
+            db.get(GameArticle, 1).status = "PUBLISHED"
+            db.commit()
+        path = "/api/v1/articles/id/1/translation/"
+        self.assertEqual(self.client.post(path+"te").status_code, 422)
+        client.post.assert_not_called()
+        for _ in range(2):
+            result = self.client.post(path+"gu")
+            self.assertEqual(result.json(), {"title":"Title GU", "content":"Content GU"})
+        self.assertEqual(self.client.post(path+"hi").status_code, 429)
+        client.get.assert_called_once_with("https://api.lecto.ai/v1/translate/languages",
+                                           headers={"X-API-Key": "test-key"})
+        client.post.assert_called_once_with("https://api.lecto.ai/v1/translate/text",
+            headers={"X-API-Key":"test-key"},
+            json={"texts":["Story 0","Article body"], "from":"en", "to":["gu"]})
+
+    def test_lecto_supported_languages_and_markdown(self):
+        from app.services import translation
+        self.enterContext(patch.object(translation, "_lecto_cache", None))
+        self.enterContext(patch.object(translation, "_reserve"))
+        client = self.enterContext(patch.object(translation.httpx, "Client")).return_value.__enter__.return_value
+        codes = "hi gu mr bn ta kn ml pa ur es fr de ar".split()
+        client.get.return_value.json.return_value = {"languages": [{"language_code": c} for c in codes]}
+        for code in codes:
+            client.post.return_value.json.return_value = {
+                "translations":[{"to":code, "translated":["Translated", "Link"]}]}
+            result = translation._generate("test", code, {"content":"## Hello\n[read](https://example.org)"}, lecto=True)
+            self.assertEqual(result["content"], "## Translated\n[Link](https://example.org)")
+        self.assertEqual(client.post.call_count, 13)
+
     def test_public_translation(self):
         from app.services import translation
         from app.database.models import GameArticle
         self.client.headers.pop("Authorization")
+        self.enterContext(patch.object(translation, "get_settings",
+            return_value=translation.get_settings().model_copy(update={"LECTO_API_KEY": ""})))
         path = "/api/v1/articles/id/1/translation/"
         cards = "/api/v1/articles/translations/gu?ids=1"
         with patch.object(translation, "SessionLocal", self.session), patch.object(

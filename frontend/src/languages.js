@@ -77,6 +77,9 @@ export const languages = Object.fromEntries(Object.entries(rows).map(([code, row
   const names = categories[code].split('|');
   const labels = Object.fromEntries(keys.map((key, i) => [key, values[i]]));
   labels.quota = quotaMessages[code];
+  labels.unsupported = code === 'te'
+    ? 'Lecto తెలుగు అనువాదానికి మద్దతు ఇవ్వడం లేదు. వ్యాసం ఆంగ్లంలో చూపబడుతుంది.'
+    : 'Lecto does not support this language. Showing the English article.';
   labels.category = (name, fallback) => code === 'en' ? fallback : names[categories.en.split('|').indexOf(name)] || fallback;
   return [code, labels];
 }));

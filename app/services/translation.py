@@ -1,7 +1,8 @@
-"""Translate published content only, using Google Cloud Translation Basic v2."""
+"""Translate published content only, using Lecto or Google Cloud Translation Basic v2."""
 import hashlib
 import json
 import re
+import time
 from datetime import datetime, timezone
 from html import unescape
 from sqlalchemy import text
@@ -17,18 +18,44 @@ LANGUAGES = dict(hi="Hindi", gu="Gujarati", mr="Marathi", bn="Bengali", ta="Tami
                  te="Telugu", kn="Kannada", ml="Malayalam", pa="Punjabi (Gurmukhi)",
                  ur="Urdu", es="Spanish", fr="French", de="German", ar="Arabic")
 
-# Keep Markdown structure, URLs and code outside the text sent to Google.
+# Keep Markdown structure, URLs and code outside the text sent to translation providers.
 _MARKUP = re.compile(
     r"(\x60{3}[\s\S]*?\x60{3}|\x60[^\n\x60]*\x60|https?://[^\s)]+|\]\([^\n)]*\)|"
     r"^[ \t]*(?:#{1,6}|[-*+>]|\d+[.)])[ \t]+|\n+|\*+|__|!?\[|\||<[^>\n]+>)", re.M)
 
 
-def _reserve(count):
-    """Atomically reserve the month's input characters across VPS workers."""
-    key = datetime.now(timezone.utc).strftime("translation_chars_%Y_%m")
-    limit = min(450_000, get_settings().GOOGLE_TRANSLATE_MONTHLY_CHARS)
+_LECTO_URL = "https://api.lecto.ai/v1/translate"
+_lecto_cache = None
+
+
+def _lecto_targets(client, key):
+    """Only trust targets currently advertised by the configured Lecto account."""
+    global _lecto_cache
+    identity = hashlib.sha256(key.encode()).digest()
+    if _lecto_cache and _lecto_cache[0] == identity and time.monotonic() < _lecto_cache[1]:
+        return _lecto_cache[2]
+    response = client.get(_LECTO_URL + "/languages", headers={"X-API-Key": key})
+    if response.status_code in (402, 429):
+        raise HTTPException(429, "Lecto limit reached.")
+    response.raise_for_status()
+    rows = response.json()["languages"]
+    targets = {row["language_code"] for row in rows if row.get("support_target", True)}
+    if not targets:
+        raise ValueError("Missing Lecto languages")
+    _lecto_cache = (identity, time.monotonic() + 3600, targets)
+    return targets
+
+
+def _reserve(count, *, lecto=False):
+    """Lecto trial credit is cumulative. Google has a separate monthly budget."""
+    if lecto:
+        key = "lecto_characters_reserved"
+        limit = get_settings().LECTO_CHARACTER_LIMIT
+    else:
+        key = datetime.now(timezone.utc).strftime("translation_chars_%Y_%m")
+        limit = min(450_000, get_settings().GOOGLE_TRANSLATE_MONTHLY_CHARS)
     if count > limit:
-        raise HTTPException(429, "Monthly translation allowance reached.")
+        raise HTTPException(429, "Translation allowance reached.")
     with SessionLocal() as db:
         result = db.execute(text("""
             INSERT INTO system_settings (key, value) VALUES (:key, :initial)
@@ -37,11 +64,11 @@ def _reserve(count):
             WHERE CAST(system_settings.value AS BIGINT) + :count <= :cap
         """), {"key": key, "initial": str(count), "count": count, "cap": limit})
         if result.rowcount != 1:
-            raise HTTPException(429, "Monthly translation allowance reached.")
+            raise HTTPException(429, "Translation allowance reached.")
         db.commit()
 
 
-def _generate(api_key, language, fields):
+def _generate(api_key, language, fields, *, lecto=False):
     if not api_key:
         raise HTTPException(503, "Translation is not configured.")
     parts = {}
@@ -55,9 +82,11 @@ def _generate(api_key, language, fields):
     chunks = [phrase[i:i+4500] for phrase in segments for i in range(0, len(phrase), 4500)]
     if not chunks:
         return fields
-    _reserve(sum(map(len, chunks)))
     translated = []
     with httpx.Client(timeout=20, trust_env=False) as client:
+        if lecto and language not in _lecto_targets(client, api_key):
+            raise HTTPException(422, "Lecto does not support this target language.")
+        _reserve(sum(map(len, chunks)), lecto=lecto)
         index = 0
         while index < len(chunks):
             batch, size = [], 0
@@ -65,23 +94,30 @@ def _generate(api_key, language, fields):
                 batch.append(chunks[index])
                 size += len(chunks[index])
                 index += 1
-            response = client.post("https://translation.googleapis.com/language/translate/v2",
-                                   headers={"X-Goog-Api-Key": api_key},
-                                   json={"q": batch, "source": "en", "target": language, "format": "text"})
-            if response.status_code == 429 or (
+            if lecto:
+                response = client.post(_LECTO_URL + "/text", headers={"X-API-Key": api_key},
+                                       json={"texts": batch, "from": "en", "to": [language]})
+            else:
+                response = client.post("https://translation.googleapis.com/language/translate/v2",
+                                       headers={"X-Goog-Api-Key": api_key},
+                                       json={"q": batch, "source": "en", "target": language, "format": "text"})
+            if response.status_code in (402, 429) or (
                 response.status_code == 403 and any(term in response.text.lower()
                                                     for term in ("limit exceeded", "quotaexceeded", "ratelimitexceeded"))
             ):
                 raise HTTPException(429, "Translation provider limit reached.")
             response.raise_for_status()
-            rows = response.json()["data"]["translations"]
-            if len(rows) != len(batch):
+            if lecto:
+                rows = response.json()["translations"]
+                values = next((row["translated"] for row in rows if row["to"] == language), None)
+            else:
+                values = [unescape(row["translatedText"]) for row in response.json()["data"]["translations"]]
+            if not isinstance(values, list) or len(values) != len(batch):
                 raise ValueError("Incomplete translation")
-            for row in rows:
-                value = unescape(row["translatedText"]).strip()
-                if not value:
+            for value in values:
+                if not isinstance(value, str) or not value.strip():
                     raise ValueError("Empty translation")
-                translated.append(value)
+                translated.append(value.strip())
     results = iter(translated)
     for phrase, positions in segments.items():
         value = " ".join(next(results) for _ in range(0, len(phrase), 4500))
@@ -98,6 +134,7 @@ def _card(article):
 
 
 def _fingerprint(fields):
+    # Retain the existing cache namespace so switching providers does not spend credits again.
     return hashlib.sha256(json.dumps(["google-v2", fields], sort_keys=True).encode()).hexdigest()
 
 
@@ -143,8 +180,13 @@ def translate_article(article_id, language):
             # Reserve the entire uncached article before sending even the title.
             missing = {k: v for fields in pending.values() for k, v in fields.items()}
             try:
-                output.update(_generate(get_settings().GOOGLE_TRANSLATE_API_KEY.strip(), language, missing))
-            except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                settings = get_settings()
+                lecto_key = settings.LECTO_API_KEY.strip()
+                if lecto_key:
+                    output.update(_generate(lecto_key, language, missing, lecto=True))
+                else:
+                    output.update(_generate(settings.GOOGLE_TRANSLATE_API_KEY.strip(), language, missing))
+            except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
                 raise HTTPException(503, "Translation unavailable.")
         for section, fields in pending.items():
             translated = {k: output[k] for k in fields}

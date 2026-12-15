@@ -72,6 +72,8 @@ class Settings(BaseSettings):
 
     # Admin Portal Authentication (Compulsory from .env)
     ADMIN_TOTP_SECRET: str = ""
+    LECTO_API_KEY: str = ""
+    LECTO_CHARACTER_LIMIT: int = Field(default=450000, ge=0)
     GOOGLE_TRANSLATE_API_KEY: str = ""
     GOOGLE_TRANSLATE_MONTHLY_CHARS: int = 450000
     ADMIN_USERNAME: str = ""

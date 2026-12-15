@@ -72,6 +72,8 @@ async def check_providers():
         "results", header="X-API-Key", auth="")
     add("UNSPLASH_ACCESS_KEY", "Unsplash", "https://api.unsplash.com/search/photos?query=sport&per_page=1",
         "results", auth="Client-ID ")
+    add("LECTO_API_KEY", "Lecto Translation", "https://api.lecto.ai/v1/translate/languages",
+        "languages", header="X-API-Key", auth="")
     add("PEXELS_API_KEY", "Pexels", "https://api.pexels.com/v1/curated?per_page=1", "photos", auth="")
 
     async with httpx.AsyncClient(timeout=12) as client:
