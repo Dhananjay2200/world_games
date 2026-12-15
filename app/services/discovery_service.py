@@ -93,7 +93,8 @@ class DiscoveryService:
     async def discover_new_game(
         self,
         target_region: Optional[str] = None,
-        target_genre: Optional[str] = None
+        target_genre: Optional[str] = None,
+        subcategory: Optional[str] = None,
     ) -> Dict:
         """
         Discovers a game/sport topic that does not yet exist in the database.
@@ -107,7 +108,7 @@ class DiscoveryService:
         existing_canonical = {row[1] for row in existing_topics if row[1]}
         existing_names_list = [row[0] for row in existing_topics if row[0]]
 
-        for seed in CURATED_SEED_GAMES:
+        for seed in ([] if subcategory else CURATED_SEED_GAMES):
             c_key = generate_canonical_key(seed["name"])
             if c_key not in existing_canonical:
                 if (not target_region or seed["region"] == target_region) and \
@@ -151,6 +152,12 @@ Rules:
 - Do NOT return generic terms (e.g. do not just say "Football" or "Tag"). Give the specific discipline (e.g. "Gaelic Football", "Sepak Takraw", "Shinty", "Kho-Kho", "Pesäpallo").
 Do not include markdown code fences or other text."""
 
+            if subcategory:
+                prompt = f"""Select one fresh, specific educational article topic about {subcategory}
+within {cur_genre}. Focus on a verifiable rule, technique, competition format or tactical concept.
+The name must start with "{subcategory}: " and be under 150 characters.
+Avoid these covered topics: {avoid_sample}
+Return only JSON with name, category ("{cur_genre}"), origin_region and origin_country."""
             try:
                 response = await llm.ainvoke(prompt)
                 content = response.content.strip()
@@ -158,6 +165,8 @@ Do not include markdown code fences or other text."""
                     content = content.strip("`").replace("json\n", "", 1).strip()
                 data = json.loads(content)
 
+                if subcategory and not data["name"].casefold().startswith(subcategory.casefold() + ":"):
+                    continue
                 c_key = generate_canonical_key(data["name"])
                 if c_key and c_key not in existing_canonical and data.get("category", cur_genre) == cur_genre:
                     return {
@@ -176,7 +185,7 @@ Do not include markdown code fences or other text."""
             raise ValueError(f"No unused game found for {target_genre}")
 
         # 3. Fallback to any unused seed game across any region/genre
-        for seed in CURATED_SEED_GAMES:
+        for seed in ([] if subcategory else CURATED_SEED_GAMES):
             s_key = generate_canonical_key(seed["name"])
             if s_key not in existing_canonical:
                 return {

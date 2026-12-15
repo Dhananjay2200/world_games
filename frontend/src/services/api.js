@@ -44,7 +44,7 @@ async function requestJson(path, options = {}) {
  * Fetches published articles/playbooks/news with optional combinatorial filters.
  */
 export async function fetchFeed({
-  category,
+  category, subcategory,
   region,
   articleType,
   search,
@@ -54,6 +54,7 @@ export async function fetchFeed({
 } = {}) {
   const params = new URLSearchParams();
   if (category && category !== 'All') params.set('category', category);
+  if (subcategory) params.set('subcategory', subcategory);
   if (region && region !== 'All') params.set('region', region);
   if (articleType && articleType !== 'All') params.set('article_type', articleType);
   if (search && search.trim()) params.set('search', search.trim());

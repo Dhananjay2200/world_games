@@ -10,7 +10,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import defer
 
 from app.api.routes.auth import require_admin
-from app.database.models import GameArticle, QualityEvaluation, SystemSetting
+from app.database.models import GameArticle, GameTopic, QualityEvaluation, SystemSetting
 from app.database.session import SessionLocal
 from app.services.cache_service import cache_service
 from app.services.topic_cycles import publishing_categories as categories, WORLD_GAME_TOPICS
@@ -21,8 +21,16 @@ from app.services.publisher_service import serialize_article
 router = APIRouter(prefix="/admin-ops", tags=["Editorial"], dependencies=[Depends(require_admin)])
 
 
+class Child(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=1, max_length=100)
+    enabled: bool = True
+
+
 class Category(BaseModel):
-    id: str
+    mergeFrom: list[str] = Field(default_factory=list)
+    children: list[Child] = Field(default_factory=list)
+    id: str = Field(min_length=1, max_length=100)
     name: str = Field(min_length=1, max_length=100)
     showInMenu: bool
     isDefault: bool
@@ -37,21 +45,68 @@ def save_categories(items: list[Category]):
     if not names or "" in names or len(names) != len(items) or len({i.id for i in items}) != len(items):
         raise HTTPException(400, "Use unique nonempty category names.")
     core = {t["name"] for t in WORLD_GAME_TOPICS}
-    if not core.issubset({i.name.strip() for i in items}):
-        raise HTTPException(400, "Keep the seven built-in topics. Disable scheduling to pause one.")
     for item in items:
         if item.inCycle is None:
             item.inCycle = item.name.strip() in core
+        for child in item.children:
+            child.name = child.name.strip()
+        child_names = {child.name.casefold() for child in item.children}
+        if ("" in child_names or len(child_names) != len(item.children)
+                or len({c.id for c in item.children}) != len(item.children)):
+            raise HTTPException(400, "Use unique nonempty subcategories within each category.")
+        if item.inCycle and item.children and not any(c.enabled for c in item.children):
+            raise HTTPException(400, f"Enable a subcategory or pause {item.name}.")
+    if "all" in names:
+        raise HTTPException(400, "All is reserved for the public filter.")
     if not any(i.inCycle for i in items):
         raise HTTPException(400, "Select at least one publishing topic.")
-    data = [dict(item.model_dump(), order=i, name=item.name.strip()) for i, item in enumerate(items)]
+    merges = [(source, item) for item in items for source in item.mergeFrom]
+    if len({name for name, _ in merges}) != len(merges) or any(
+            not source or source.casefold() in names for source, _ in merges):
+        raise HTTPException(400, "Choose a single destination for each removed category.")
+    data = [dict(item.model_dump(exclude={"mergeFrom"}), order=i, name=item.name.strip()) for i, item in enumerate(items)]
     with SessionLocal() as db:
+        previous = {row["id"]: row for row in categories(db)}
+        destinations = {row["id"]: row for row in data}
+        sources = {source for source, _ in merges}
+        for key, old in previous.items():
+            dest = destinations.get(key)
+            if not dest:
+                if old["name"] not in sources and db.query(GameArticle.id).filter_by(category=old["name"]).first():
+                    raise HTTPException(400, f"Merge {old['name']} before removing it.")
+                continue
+            if dest["name"] != old["name"] and any(
+                    other["name"].casefold() == dest["name"].casefold() and other["id"] != key
+                    for other in previous.values()):
+                raise HTTPException(400, "Rename categories one at a time without swapping names.")
+            dest["cycleType"] = old["cycleType"]
+            children = {c["id"]: c["name"] for c in dest["children"]}
+            changes = {c["name"]: children.get(c["id"]) for c in old["children"]
+                       if children.get(c["id"]) != c["name"]}
+            if changes:
+                from sqlalchemy import case
+                db.query(GameArticle).filter_by(category=old["name"]).update({
+                    GameArticle.subcategory: case(changes, value=GameArticle.subcategory,
+                                                   else_=GameArticle.subcategory)
+                }, synchronize_session=False)
+            if dest["name"] != old["name"]:
+                for model in (GameArticle, GameTopic):
+                    db.query(model).filter_by(category=old["name"]).update(
+                        {"category": dest["name"]}, synchronize_session=False)
+        for source, item in merges:
+            child_names = {c.name.casefold(): c.name for c in item.children}
+            for article in db.query(GameArticle).filter_by(category=source).options(defer(GameArticle.content)):
+                article.category = item.name.strip()
+                article.subcategory = child_names.get((article.subcategory or source).casefold())
+            db.query(GameTopic).filter_by(category=source).update(
+                {"category": item.name.strip()}, synchronize_session=False)
         saved = db.query(SystemSetting).filter_by(key="editorial_categories").first()
         if not saved:
             saved = SystemSetting(key="editorial_categories")
             db.add(saved)
         saved.value = json.dumps(data)
         db.commit()
+        cache_service.invalidate()
         return categories(db)
 
 

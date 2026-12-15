@@ -32,6 +32,7 @@ function ThemedDropdown({
 
   useEffect(() => {
     if (!open) return;
+    menuRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
     const onDown = (e) => {
       if (
         containerRef.current &&
@@ -86,13 +87,18 @@ function ThemedDropdown({
                 onChange?.(opt.value);
                 setOpen(false);
               }}
-              className={`w-full text-left px-3 py-2.5 sm:py-2 rounded-[10px] text-sm sm:text-xs font-medium transition-colors cursor-pointer ${
+              className={`w-full text-start px-3 py-2.5 sm:py-2 rounded-[10px] text-sm sm:text-xs font-medium transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#7C3AED] text-white font-semibold'
                   : 'text-[var(--wg-text)] hover:bg-[#7C3AED]/15'
               }`}
             >
-              {opt.label}
+              {opt.child ? (
+                <span className="ms-3 flex items-center gap-2 border-s border-current/25 ps-3">
+                  <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-60" />
+                  <span className="sr-only">{opt.parentLabel} / </span>{opt.label}
+                </span>
+              ) : opt.parent ? <strong>{opt.label}</strong> : opt.label}
             </button>
           );
         })}
@@ -158,6 +164,8 @@ export default function Navbar({
   selectedType,
   onSelectType,
   categories = [],
+  subcategories = {},
+  selectedChild = "",
   regions = [],
   selectedCategory = 'All',
   onSelectCategory,
@@ -174,6 +182,28 @@ export default function Navbar({
   onToggleTheme,
 }) {
   const labels = useLabels();
+  const categoryOptions = [
+    { value: 'All', label: labels.categories, parent: 'All' },
+    ...categories.flatMap(parent => {
+      const children = subcategories[parent];
+      const label = labels.category(parent, parent);
+      return [
+        { value: JSON.stringify([parent]), label, parent },
+        ...(Array.isArray(children) ? children : []).map(child => ({
+          value: JSON.stringify([parent, child]), parent, child,
+          label: labels.category(child, child), parentLabel: label,
+        })),
+      ];
+    }),
+  ];
+  const categoryFilter = {
+    options: categoryOptions,
+    value: categoryOptions.find(opt => opt.parent === selectedCategory && (opt.child || '') === selectedChild)?.value || 'All',
+    onChange: value => {
+      const option = categoryOptions.find(opt => opt.value === value);
+      if (option) onSelectCategory?.(option.parent, option.child || '');
+    },
+  };
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -284,16 +314,11 @@ export default function Navbar({
             {/* Category Dropdown (Desktop) */}
             <ThemedDropdown
               label="Filter by category"
-              value={selectedCategory}
-              onChange={(val) => onSelectCategory?.(val)}
+              {...categoryFilter}
               icon={Layers}
               iconClass="text-[#7C3AED]"
               className="hidden lg:block"
               triggerClass="min-h-[42px] px-2.5 max-w-[185px] sm:text-sm"
-              options={[
-                { value: 'All', label: labels.categories },
-                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, cat) })),
-              ]}
             />
 
             {/* Region Dropdown (Desktop) */}
@@ -470,15 +495,10 @@ export default function Navbar({
           <div className="w-full flex lg:hidden items-center gap-2 pb-1">
             <ThemedDropdown
               label="Filter by category"
-              value={selectedCategory}
-              onChange={(val) => onSelectCategory?.(val)}
+              {...categoryFilter}
               align="left"
               className="flex-1 min-w-0"
               triggerClass="w-full min-h-[40px] px-2.5"
-              options={[
-                { value: 'All', label: labels.categories },
-                ...categories.map((cat) => ({ value: cat, label: labels.category(cat, cat) })),
-              ]}
             />
 
             {regions.length > 0 && (

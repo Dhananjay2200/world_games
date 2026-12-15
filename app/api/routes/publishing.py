@@ -34,6 +34,7 @@ def _cache_headers(etag: str) -> dict:
 async def get_public_feed(
     request: Request,
     category: Optional[str] = Query(None),
+    subcategory: Optional[str] = Query(None),
     region: Optional[str] = Query(None),
     date: Optional[str] = Query(None),
     article_type: Optional[str] = Query(None),
@@ -47,7 +48,7 @@ async def get_public_feed(
     and HTTP 304 ETag short-circuiting.
     """
     cache_key = PublisherService.build_feed_cache_key(
-        category=category,
+        category=category, subcategory=subcategory,
         region=region,
         target_date=date,
         article_type=article_type,
@@ -64,7 +65,7 @@ async def get_public_feed(
             try:
                 return PublisherService(db).fetch_and_cache_public_feed(
                     cache_key=cache_key,
-                    category=category,
+                    category=category, subcategory=subcategory,
                     region=region,
                     target_date=date,
                     article_type=article_type,

@@ -38,6 +38,7 @@ class GameArticle(Base):
     summary = Column(Text, nullable=False)
     content = Column(Text, nullable=False)
     
+    subcategory = Column(String(100), nullable=True)
     category = Column(String(100), nullable=False, index=True)
     origin_region = Column(String(100), nullable=False, index=True)
     origin_country = Column(String(150), nullable=True, index=True)

@@ -28,6 +28,10 @@ async def lifespan(app: FastAPI):
     from app.services.scheduler_service import SchedulerService
     logger.info(f"Starting {settings.APP_NAME} in [{settings.APP_ENV}] mode...")
     init_models()
+    from app.database.session import SessionLocal
+    from app.services.topic_cycles import migrate_categories
+    with SessionLocal() as db:
+        migrate_categories(db)
     SchedulerService.reconcile_stale_state()
     if settings.APP_ENV != "testing":
         await SchedulerService.start_automation()

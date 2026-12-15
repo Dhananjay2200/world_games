@@ -5,7 +5,7 @@ import { ArrowDown, ArrowUp, Plus, Star, Trash2 } from 'lucide-react';
 import { CheckCircle2, Clock, Layers, RefreshCw, Repeat } from 'lucide-react';
 import { apiUrl } from '../../config';
 
-export default function CategoriesPage({ initialCategories, onSave }) {
+export default function CategoriesPage({ initialCategories, articleCategories, onSave }) {
   const [editing, setEditing] = useState(false);
   const requestId = useRef(0);
   const [data, setData] = useState(null);
@@ -56,7 +56,7 @@ export default function CategoriesPage({ initialCategories, onSave }) {
 
       <div id="category-editor" hidden={!editing}>
         {initialCategories.length ? (
-          <CategoryEditor initialCategories={initialCategories} onSave={async items => {
+          <CategoryEditor articleCategories={articleCategories} initialCategories={initialCategories} onSave={async items => {
             const saved = await onSave(items);
             await loadCycles();
             return saved;
@@ -141,7 +141,14 @@ export default function CategoriesPage({ initialCategories, onSave }) {
                 return (
                   <tr key={t.key} className="hover:bg-[var(--wg-input-bg)]/40">
                     <td className="p-3.5 font-mono text-[var(--wg-muted)]">{t.order}</td>
-                    <td className="p-3.5 font-semibold text-[var(--wg-text)]">{t.name}</td>
+                    <td className="p-3.5 font-semibold text-[var(--wg-text)]">{t.name}
+                      {t.children?.length > 0 && <div className="mt-2 flex max-w-sm flex-wrap gap-1">
+                        {t.children.map(child => <span key={child.id}
+                          className={child.name === t.subcategory ? 'rounded-lg bg-[#7C3AED] text-white px-2 py-1 text-xs' : 'rounded-lg bg-[var(--wg-input-bg)] px-2 py-1 text-xs'}>
+                          {child.name === t.subcategory && 'Next ? '}{child.name} {child.written_today}/{child.target_today}
+                        </span>)}
+                      </div>}
+                    </td>
                     <td className="p-3.5">
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--wg-input-bg)] border border-[var(--wg-border)]">
                         {t.article_type}
@@ -182,13 +189,19 @@ export default function CategoriesPage({ initialCategories, onSave }) {
   );
 }
 
-function CategoryEditor({ initialCategories = [], onSave }) {
+function CategoryEditor({ initialCategories = [], articleCategories = [], onSave }) {
   const [cats, setCats] = useState(() => initialCategories);
   const [newName, setNewName] = useState('');
+  const [source, setSource] = useState('');
+  const [destination, setDestination] = useState('');
+  const pending = cats.flatMap(c => c.mergeFrom || []);
+  const sources = [...new Set([...cats.map(c => c.name), ...articleCategories])]
+    .filter(name => !pending.includes(name));
 
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const save = async () => {
+    if (pending.length && !window.confirm('Move all affected articles and save these merges?')) return;
     setBusy(true);
     try { setCats(await onSave(cats)); setNote('Categories saved.'); }
     catch (err) { setNote(err.message); }
@@ -198,6 +211,8 @@ function CategoryEditor({ initialCategories = [], onSave }) {
     setCats(next);
     setNote('Unsaved changes');
   };
+
+  const setChildren = (row, children) => persist(cats.map(c => c.id === row.id ? {...c, children} : c));
 
   const move = (idx, dir) => {
     const t = idx + dir;
@@ -209,7 +224,7 @@ function CategoryEditor({ initialCategories = [], onSave }) {
 
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4">
-      <p className="text-xs text-[var(--wg-muted)]">Publishing gives a category an equal share of the daily target. Menu visibility is independent. Renaming keeps existing articles in their original category.</p>
+      <p className="text-xs text-[var(--wg-muted)]">Publishing gives a category an equal share of the daily target. Menu visibility is independent. Renaming moves articles with the category. Enabled subcategories share its quota. Removing a subcategory keeps its articles under the parent.</p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -246,6 +261,30 @@ function CategoryEditor({ initialCategories = [], onSave }) {
           <Plus className="w-4 h-4" /> Add
         </button>
       </form>
+      <details className="rounded-xl border border-[var(--wg-border)] p-4">
+        <summary className="cursor-pointer text-sm font-semibold">Merge existing categories</summary>
+        <p className="my-2 text-xs text-[var(--wg-muted)]">Moves all articles and removes the old menu entry when saved. Matching subcategory names are retained. Other articles stay under the destination parent.</p>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <select aria-label="Merge from" value={source} onChange={e => setSource(e.target.value)} className="rounded-lg bg-[var(--wg-input-bg)] p-2">
+            <option value="">Old category</option>
+            {sources.map(name => <option key={name}>{name}</option>)}
+          </select>
+          <select aria-label="Merge into" value={destination} onChange={e => setDestination(e.target.value)} className="rounded-lg bg-[var(--wg-input-bg)] p-2">
+            <option value="">Destination</option>
+            {cats.filter(c => c.name !== source).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <button type="button" className="rounded-lg bg-[#7C3AED] px-3 py-2 text-white disabled:opacity-50"
+            disabled={!source || !cats.some(c => c.id === destination && c.name !== source)}
+            onClick={() => {
+              const previous = cats.find(c => c.name === source);
+              persist(cats.filter(c => c.name !== source).map(c => c.id === destination
+                ? {...c, mergeFrom: [...(c.mergeFrom || []), ...(previous?.mergeFrom || []), source]} : c));
+              setSource('');
+              setDestination('');
+            }}>Queue merge</button>
+        </div>
+        {cats.filter(c => c.mergeFrom?.length).map(c => <p key={c.id} className="mt-2 text-xs">{c.mergeFrom.join(', ')} ? {c.name}</p>)}
+      </details>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <button type="button" onClick={save} disabled={busy || !cats.length} className="rounded-lg px-4 py-2 bg-[#7C3AED] text-white disabled:opacity-50">{busy ? 'Saving...' : 'Save categories'}</button>
         <span role="status">{note}</span>
@@ -273,7 +312,7 @@ function CategoryEditor({ initialCategories = [], onSave }) {
                 <td className="p-3 space-y-1">
                   <input
                     type="text"
-                    readOnly={c.core} value={c.name}
+                    value={c.name}
                     onChange={(e) => persist(cats.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)))}
                     className="font-semibold bg-transparent w-full outline-none"
                   />
@@ -283,6 +322,26 @@ function CategoryEditor({ initialCategories = [], onSave }) {
                     onChange={(e) => persist(cats.map((x) => (x.id === c.id ? { ...x, seoIntro: e.target.value } : x)))}
                     className="text-[11px] text-[var(--wg-muted)] bg-transparent w-full outline-none"
                   />
+                  <details className="pt-2 min-w-56">
+                    <summary className="cursor-pointer text-xs font-semibold text-[var(--wg-muted)]">
+                      Subcategories ({(c.children || []).filter(child => child.enabled).length} enabled)
+                    </summary>
+                    {(c.children || []).map(child => (
+                      <div key={child.id} className="mt-2 flex items-center gap-2">
+                        <input type="checkbox" aria-label={'Enable ' + child.name} checked={child.enabled}
+                          onChange={e => setChildren(c, c.children.map(x => x.id === child.id ? {...x, enabled: e.target.checked} : x))} />
+                        <input aria-label={'Subcategory of ' + c.name} value={child.name} maxLength={100}
+                          className="min-w-0 flex-1 rounded-lg bg-[var(--wg-input-bg)] px-2 py-2 text-xs"
+                          onChange={e => setChildren(c, c.children.map(x => x.id === child.id ? {...x, name: e.target.value} : x))} />
+                        <button type="button" aria-label={'Remove ' + child.name} className="text-rose-400"
+                          onClick={() => setChildren(c, c.children.filter(x => x.id !== child.id))}><Trash2 size={14} /></button>
+                      </div>
+                    ))}
+                    <button type="button" className="mt-2 rounded-lg bg-[#7C3AED] px-3 py-2 text-xs text-white"
+                      onClick={() => setChildren(c, [...(c.children || []), {id: 'child-' + Date.now(), name: '', enabled: true}])}>
+                      Add subcategory
+                    </button>
+                  </details>
                 </td>
                 <td className="p-3">
                   <input type="checkbox" checked={c.showInMenu} onChange={(e) => persist(cats.map((x) => (x.id === c.id ? { ...x, showInMenu: e.target.checked } : x)))} />
@@ -308,11 +367,11 @@ function CategoryEditor({ initialCategories = [], onSave }) {
                     <button
                       type="button"
                       onClick={() => {
-                        if (cats.length > 1 && window.confirm('Remove category? Existing articles keep their category.')) {
+                        if (cats.length > 1 && window.confirm('Remove this empty category? Merge categories with articles first.')) {
                           persist(cats.filter((x) => x.id !== c.id));
                         }
                       }}
-                      disabled={c.core} className="p-1.5 text-red-400 cursor-pointer disabled:invisible"
+                      className="p-1.5 text-red-400 cursor-pointer disabled:invisible"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

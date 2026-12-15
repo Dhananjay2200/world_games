@@ -10,6 +10,7 @@ class WorldGamesState(TypedDict, total=False):
     # Discovery phase
     topic: Dict[str, Any]
     target_region: Optional[str]
+    subcategory: Optional[str]
     target_genre: Optional[str]
     publish_mode: str
     article_type: Optional[str]  # "PLAYBOOK" or "NEWS"

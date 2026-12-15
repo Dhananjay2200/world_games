@@ -413,14 +413,23 @@ class ImageService:
                 self.openverse,
             )
         )
+        from app.services.topic_cycles import SPORTS
+        sport = category in SPORTS or any(topic.casefold() == name.casefold()
+                                           for group in SPORTS.values() for name in group)
+        if sport:
+            providers = (self.unsplash, self.commons, self.pexels, self.wordpress, self.openverse)
         for term, subject, offset in queries(topic, headline, category=category):
+            if sport and term in ("video game", "esports", "gaming setup", "game controller", "pc gaming"):
+                continue
             for provider in providers:
                 try:
-                    is_stock = provider in stock_providers
+                    is_stock = not sport and provider in stock_providers
                     search_term = term
                     if is_stock and not (set(re.findall(r"\w+", term.casefold())) & _GAMING_CONTEXT_WORDS):
                         search_term = f"{term} gaming"
                     async for image in provider(client, search_term, offset):
+                        if sport and subject and subject.casefold() not in image["title"].replace("_", " ").casefold():
+                            continue
                         if not related(term, subject, image["title"], is_stock_photo=is_stock):
                             continue
                         url = image.get("image_url")

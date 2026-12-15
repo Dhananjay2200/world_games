@@ -151,10 +151,10 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     catch (err) { setActionError(err.message); }
   };
 
-  const generate = async ({ brief, category, mode = 'publish' } = {}) => {
+  const generate = async ({ brief, category, subcategory, mode = 'publish' } = {}) => {
     const news = inventory.categories?.find(c => c.name === category)?.cycleType === 'NEWS';
     const { job_id } = await request('workflow/jobs', {
-      name: news ? category : brief, category, mode,
+      name: news ? category : brief, category, subcategory: subcategory || undefined, mode,
       article_type: news ? 'NEWS' : 'PLAYBOOK', news_angle: news ? brief : undefined,
     });
     if (!job_id) throw new Error('Could not confirm generation. Check Articles before retrying.');
@@ -401,13 +401,14 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
               />
             ) : activeTab === 'generate' ? (
               <GeneratePage
+                categoryRows={inventory.categories || []}
                 categories={[...(inventory.categories || [])].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).map(c => c.name)}
                 onTriggerGenerate={generate}
               />
             ) : activeTab === 'categories' ? (
-              <CategoriesPage key={inventory.categories?.length ? "loaded" : "loading"} initialCategories={inventory.categories || []} onSave={async items => {
+              <CategoriesPage key={inventory.categories?.length ? "loaded" : "loading"} articleCategories={[...new Set(articles.map(a => a.category).filter(Boolean))]} initialCategories={inventory.categories || []} onSave={async items => {
                 const saved = await request('admin-ops/categories', items, 'PUT');
-                setInventory(prev => ({ ...prev, categories: saved }));
+                await loadAll({ silent: true });
                 return saved;
               }} />
             ) : activeTab === 'media' ? (

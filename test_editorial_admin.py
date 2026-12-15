@@ -47,12 +47,12 @@ class EditorialTests(TestCase):
         from datetime import datetime
         with self.session() as db:
             stats = get_topic_cycle_stats(db)
-            self.assertEqual([t["target_today"] for t in stats["topics"]], [29]*4 + [28]*3)
+            self.assertEqual([t["target_today"] for t in stats["topics"]], [23]*2 + [22]*7)
             missed = pick_next_round_robin_topic(db)
             for i in range(200):
                 topic = pick_next_round_robin_topic(db)
-                self.assertEqual(topic["written_today"], i//7)
-                if i == 6:
+                self.assertEqual(topic["written_today"], i//9)
+                if i == 8:
                     self.assertEqual(missed["key"], topic["key"])
                 db.add(GameArticle(topic_id=1, category=topic["name"], status="PUBLISHED",
                                    title="Test", slug=f"rotation-{i}", content="Text",
@@ -60,20 +60,119 @@ class EditorialTests(TestCase):
                                    origin_country="Global", published_at=datetime.utcnow()))
                 db.commit()
             self.assertIsNone(pick_next_round_robin_topic(db))
-            self.assertEqual(get_topic_cycle_stats(db)["completed_cycles"], 29)
+            self.assertEqual(get_topic_cycle_stats(db)["completed_cycles"], 23)
 
-    def test_extra_slots_rotate_over_week(self):
+    def test_extra_slots_rotate_over_nine_days(self):
         from app.services.topic_cycles import get_topic_cycle_stats
         from datetime import datetime, timedelta
         from collections import Counter
         counts = Counter()
         with self.session() as db:
-            for i in range(7):
+            for i in range(9):
                 start = datetime(2026, 1, 1, 18, 30) + timedelta(days=i)
                 with patch("app.services.topic_cycles._ist_today_start_utc", return_value=start):
                     stats = get_topic_cycle_stats(db)
                     counts.update({t["key"]: t["target_today"] for t in stats["topics"]})
         self.assertEqual(set(counts.values()), {200})
+
+    def test_category_tree_migration_and_filters(self):
+        from app.services.topic_cycles import migrate_categories
+        from app.database.models import GameArticle
+        with self.session() as db:
+            for i, (old, title) in enumerate([
+                    ("Cricket", "Old match"), ("Field & Team Ball Sports", "Football results"),
+                    ("Combat Sports & Martial Arts", "Judo final"), ("Team Sports", "Weekend roundup")]):
+                row = db.get(GameArticle, i + 1)
+                row.status, row.category, row.title = "PUBLISHED", old, title
+            db.commit()
+            migrate_categories(db)
+            migrate_categories(db)
+            rows, total = PublisherService(db).get_public_feed(category="Team Sports")
+            self.assertEqual(total, 3)
+            self.assertEqual({r.subcategory for r in rows}, {"Cricket", "Football", None})
+            self.assertEqual(db.get(GameArticle, 3).subcategory, "Judo")
+            self.assertEqual(db.get(GameArticle, 3).slug, "story-2")
+            self.assertEqual(PublisherService(db).get_public_feed(
+                category="Team Sports", subcategory="Football")[1], 1)
+        items = self.client.get(self.url).json()["categories"]
+        team = next(c for c in items if c["name"] == "Team Sports")
+        team["name"] = "Ball Sports"
+        team["children"][0]["name"] = "Test Cricket"
+        team["children"][1]["enabled"] = False
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 200)
+        tax = self.client.get("/api/v1/topics/taxonomy").json()
+        self.assertNotIn("Team Sports", tax["categories"])
+        self.assertNotIn("Football", tax["subcategories"]["Ball Sports"])
+        with self.session() as db:
+            self.assertEqual(db.get(GameArticle, 1).subcategory, "Test Cricket")
+            self.assertEqual(db.get(GameArticle, 1).category, "Ball Sports")
+        team["mergeFrom"] = ["Combat Sports"]
+        items = [c for c in items if c["name"] != "Combat Sports"]
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 200)
+        with self.session() as db:
+            self.assertEqual(PublisherService(db).get_public_feed(category="Ball Sports")[1], 4)
+
+    def test_disabled_children_and_public_feed_cache(self):
+        from app.services.topic_cycles import get_topic_cycle_stats
+        from app.database.models import GameArticle
+        items = self.client.get(self.url).json()["categories"]
+        team = next(c for c in items if c["name"] == "Team Sports")
+        for child in team["children"]:
+            child["enabled"] = False
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 400)
+        team["children"][0]["enabled"] = True
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 200)
+        with self.session() as db:
+            for i, name in enumerate(["Cricket", "Football"], 1):
+                row = db.get(GameArticle, i)
+                row.category, row.subcategory, row.status = "Team Sports", name, "PUBLISHED"
+            db.commit()
+            t = next(t for t in get_topic_cycle_stats(db)["topics"] if t["name"] == "Team Sports")
+            self.assertEqual(t["subcategory"], "Cricket")
+            self.assertEqual(len(t["children"]), 1)
+        for child, expected in [("", 2), ("Cricket", 1), ("Judo", 0)]:
+            response = self.client.get("/api/v1/articles", params={"category": "Team Sports", "subcategory": child})
+            self.assertEqual(response.json()["total"], expected)
+
+    def test_scheduled_child_persists_on_article(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        from app.graph import nodes
+        from app.database.models import GameArticle
+        self.enterContext(patch.object(nodes, "SessionLocal", self.session))
+        discover = self.enterContext(patch.object(nodes.DiscoveryService, "discover_new_game", new=AsyncMock(
+            return_value={"name": "Cricket: Fielding", "category": "Team Sports", "origin_region": "Global"})))
+        result = asyncio.run(nodes.discover_node({"target_genre": "Team Sports", "subcategory": "Cricket"}))
+        self.assertEqual(discover.await_args.kwargs["subcategory"], "Cricket")
+        saved = asyncio.run(nodes.publisher_node({
+            "topic": result["topic"], "article": {"title": "Cricket", "content": "Body"},
+            "evaluation": {"passed": True}, "image": {}, "seo": {"slug": "cricket-fielding"},
+            "publish_mode": "draft"}))
+        with self.session() as db:
+            self.assertEqual(db.get(GameArticle, saved["published_article_id"]).subcategory, "Cricket")
+
+    def test_nested_rotation_across_sessions(self):
+        from app.services.topic_cycles import pick_next_round_robin_topic, SPORTS
+        from app.database.models import GameArticle
+        from datetime import datetime
+        items = self.client.get(self.url).json()["categories"]
+        for c in items:
+            c["inCycle"] = c["name"] in ("Team Sports", "Combat Sports")
+        self.assertEqual(self.client.put(self.root+"categories", json=items).status_code, 200)
+        seen = {}
+        for i in range(20):
+            with self.session() as db:
+                t = pick_next_round_robin_topic(db, 20)
+                seen.setdefault(t["name"], []).append(t["subcategory"])
+                db.add(GameArticle(topic_id=1, category=t["name"], subcategory=t["subcategory"],
+                    title="Test", slug=f"nested-{i}", content="Text", status="PUBLISHED",
+                    meta_description="", summary="", origin_region="Global",
+                    origin_country="Global", published_at=datetime.utcnow()))
+                db.commit()
+        for name in ("Team Sports", "Combat Sports"):
+            self.assertEqual(seen[name], SPORTS[name] * 2)
+        with self.session() as db:
+            self.assertIsNone(pick_next_round_robin_topic(db, 20))
 
     def test_release_feed_falls_back_after_filtering(self):
         import asyncio
@@ -312,12 +411,12 @@ class EditorialTests(TestCase):
 
         with self.session() as db:
             rows = publishing_categories(db)
-            self.assertEqual(len(rows), 19)
+            self.assertEqual(len(rows), 18)
             for row in rows:
                 row["inCycle"] = True
             db.merge(SystemSetting(key="editorial_categories", value=json.dumps(rows)))
             db.flush()
-            for limit in (200, 209):
+            for limit in (200, 216):
                 topics = get_topic_cycle_stats(db, daily_limit=limit)["topics"]
                 self.assertEqual({t["name"] for t in topics}, {r["name"] for r in rows})
                 targets = [t["target_today"] for t in topics]

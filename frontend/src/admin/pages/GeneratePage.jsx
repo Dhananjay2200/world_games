@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Sparkles } from 'lucide-react';
 
-export default function GeneratePage({ categories = [], onTriggerGenerate }) {
+export default function GeneratePage({ categoryRows = [], categories = [], onTriggerGenerate }) {
   const [brief, setBrief] = useState('');
   const [selected, setCategory] = useState('');
   const category = categories.includes(selected) ? selected : categories[0] || '';
+  const [selectedChild, setSelectedChild] = useState('');
+  const children = categoryRows.find(c => c.name === category)?.children?.filter(c => c.enabled) || [];
+  const subcategory = children.find(c => c.id === selectedChild)?.name || '';
   const [mode, setMode] = useState('publish');
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -22,7 +25,7 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
     setProgress(0);
     setResult('');
     try {
-      const saved = await onTriggerGenerate({ brief: brief.trim(), category, mode });
+      const saved = await onTriggerGenerate({ brief: brief.trim(), category, subcategory, mode });
       setProgress(100);
       setResult(saved);
     } catch (err) {
@@ -66,6 +69,14 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
           </select>
         </div>
 
+        {children.length > 0 && (
+          <select aria-label="Subcategory" disabled={running} value={subcategory ? selectedChild : ''}
+            onChange={e => setSelectedChild(e.target.value)}
+            className="h-11 w-full rounded-xl border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-sm">
+            <option value="">Parent category only</option>
+            {children.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        )}
         <button type="submit" disabled={running || !category} className="h-11 rounded-[12px] bg-[#7C3AED] px-6 text-sm font-semibold text-white cursor-pointer disabled:opacity-50">
           {running ? 'Generating…' : 'Run Engine'}
         </button>
@@ -102,7 +113,7 @@ export default function GeneratePage({ categories = [], onTriggerGenerate }) {
             for (let i = 0; i < lines.length; i++) {
               setBulkMsg('Processing ' + (i + 1) + ' of ' + lines.length);
               setProgress(Math.round(i * 100 / lines.length));
-              await onTriggerGenerate({ brief: lines[i], category, mode });
+              await onTriggerGenerate({ brief: lines[i], category, subcategory, mode });
               setBulkText(lines.slice(i + 1).join('\n'));
             }
             setBulkMsg('Saved ' + lines.length + ' articles.');

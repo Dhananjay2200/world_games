@@ -25,6 +25,7 @@ router = APIRouter(prefix="/workflow", tags=["Workflow"])
 class RunWorkflowRequest(BaseModel):
     name: Optional[str] = None
     category: Optional[str] = None
+    subcategory: Optional[str] = None
     region: Optional[str] = None
     country: Optional[str] = None
     article_type: Optional[str] = "PLAYBOOK"  # "PLAYBOOK" or "NEWS"
@@ -39,6 +40,7 @@ async def trigger_workflow(req: RunWorkflowRequest, _admin: str = Depends(requir
         result = await run_single_game_workflow(
             topic_name=req.name,
             category=req.category,
+            subcategory=req.subcategory,
             region=req.region,
             country=req.country,
             article_type=req.article_type or "PLAYBOOK",
@@ -85,6 +87,13 @@ async def _generate(job_id, req, admin):
 
 @router.post("/jobs", status_code=202)
 async def start_generation(req: RunWorkflowRequest, tasks: BackgroundTasks, admin=Depends(require_admin)):
+    if req.subcategory:
+        from app.services.topic_cycles import publishing_categories
+        with SessionLocal() as db:
+            if not any(row["name"] == req.category and any(
+                    c["enabled"] and c["name"] == req.subcategory for c in row["children"])
+                    for row in publishing_categories(db)):
+                raise HTTPException(400, "Select an enabled subcategory of this category.")
     owner = admin["sub"]
     key = hashlib.sha256(json.dumps([owner, req.model_dump()], sort_keys=True).encode()).hexdigest()
     job_id = uuid.uuid4().hex

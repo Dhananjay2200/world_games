@@ -42,9 +42,11 @@ async def discover_node(state: WorldGamesState) -> Dict[str, Any]:
             topic_data = await service.discover_new_game(
                 target_region=state.get("target_region"),
                 target_genre=state.get("target_genre"),
+                subcategory=state.get("subcategory"),
             )
             if state.get("target_genre"):
                 topic_data["category"] = state["target_genre"]
+        topic_data["subcategory"] = state.get("subcategory")
         return {"topic": topic_data, "errors": state.get("errors", [])}
     finally:
         db.close()
@@ -237,7 +239,7 @@ async def image_node(state: WorldGamesState) -> Dict[str, Any]:
     if state.get("article_type") == "NEWS":
         headline = state.get("news_angle") or state.get("article", {}).get("title")
     image_data = await service.get_permitted_image(
-        topic["name"],
+        topic.get("subcategory") or topic["name"],
         topic["category"],
         used,
         headline,

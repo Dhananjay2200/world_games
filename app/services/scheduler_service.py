@@ -137,7 +137,7 @@ class SchedulerService:
         return True
 
     @staticmethod
-    async def _pick_auto_news_candidate(db, topic_category: str = "Game News") -> Optional[dict]:
+    async def _pick_auto_news_candidate(db, topic_category: str = "Game News", subcategory=None) -> Optional[dict]:
         import json
         from app.database.models import GameArticle, SystemSetting
         from app.services.gaming_news_service import GamingNewsService
@@ -160,7 +160,7 @@ class SchedulerService:
         existing_titles = {row[0] for row in recent_news if row[0]} | _dispatched_news_angles | persisted_angles
 
         candidate = await GamingNewsService().pick_fresh_gaming_story(
-            topic_category=topic_category,
+            topic_category=topic_category, subcategory=subcategory,
             existing_titles=existing_titles,
         )
         if candidate and candidate.get("news_angle"):
@@ -223,13 +223,14 @@ class SchedulerService:
                 if topic["article_type"] == "NEWS":
                     with SessionLocal() as db:
                         candidate = await SchedulerService._pick_auto_news_candidate(
-                            db, topic_category=topic["name"])
+                            db, topic_category=topic["name"], subcategory=topic.get("subcategory"))
                 if candidate is None:
                     logger.warning(f"No fresh story for {topic['name']}. Retrying within this round.")
                 elif not _stop_event.is_set():
                     await run_single_game_workflow(
                         topic_name=candidate.get("topic_name"),
                         category=topic["category"],
+                        subcategory=topic.get("subcategory"),
                         region=topic["region"] if candidate else None,
                         country=topic["country"] if candidate else None,
                         article_type=topic["article_type"],

@@ -39,6 +39,7 @@ def serialize_article(article: GameArticle, include_content: bool = True) -> Dic
         "meta_description": article.meta_description,
         "summary": article.summary,
         "category": article.category,
+        "subcategory": article.subcategory,
         "origin_region": article.origin_region,
         "origin_country": article.origin_country,
         "score": article.score,
@@ -130,6 +131,7 @@ class PublisherService:
             summary=article_data.get("summary", ""),
             content=article_data["content"],
             category=topic_data["category"],
+            subcategory=topic_data.get("subcategory"),
             origin_region=topic.origin_region,
             origin_country=topic.origin_country,
             score=score,
@@ -221,6 +223,7 @@ class PublisherService:
         limit: int = 20,
         offset: int = 0,
         include_content: bool = False,
+        subcategory: Optional[str] = None,
     ) -> Tuple[List[GameArticle], int]:
         """Returns filtered, published game articles with combinatorial multi-filters."""
         query = self.db.query(GameArticle).filter(GameArticle.status == "PUBLISHED")
@@ -231,6 +234,8 @@ class PublisherService:
             query = query.filter(GameArticle.article_type == article_type)
         if category and category != "All":
             query = query.filter(GameArticle.category == category)
+        if subcategory:
+            query = query.filter(GameArticle.subcategory == subcategory)
         if region and region != "All":
             query = query.filter(GameArticle.origin_region == region)
         if target_date:
@@ -261,11 +266,12 @@ class PublisherService:
         limit: int = 20,
         offset: int = 0,
         include_content: bool = False,
+        subcategory: Optional[str] = None,
     ) -> str:
         norm_search = (search_query or "").strip().lower()
         return (
             f"feed:type={article_type or 'All'}:cat={category or 'All'}"
-            f":reg={region or 'All'}:dt={target_date or 'none'}:q={norm_search}"
+            f":child={subcategory!r}:reg={region or 'All'}:dt={target_date or 'none'}:q={norm_search}"
             f":lim={limit}:off={offset}:inc={int(include_content)}"
         )
 
@@ -280,10 +286,11 @@ class PublisherService:
         limit: int = 20,
         offset: int = 0,
         include_content: bool = False,
+        subcategory: Optional[str] = None,
     ) -> Tuple[bytes, str]:
         """Queries PostgreSQL on cache miss, serializes, stores in RAM+JSON cache, and returns (json_bytes, etag)."""
         articles, total = self.get_public_feed(
-            category=category,
+            category=category, subcategory=subcategory,
             region=region,
             target_date=target_date,
             article_type=article_type,
@@ -311,13 +318,14 @@ class PublisherService:
         search_query: Optional[str] = None,
         limit: int = 20,
         offset: int = 0,
+        subcategory: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], str]:
         """
         Sub-millisecond RAM-cached public feed with deterministic ETag.
         Eliminates PostgreSQL queries for 1,000,000+ concurrent readers.
         """
         cache_key = self.build_feed_cache_key(
-            category=category,
+            category=category, subcategory=subcategory,
             region=region,
             target_date=target_date,
             article_type=article_type,
@@ -328,7 +336,7 @@ class PublisherService:
 
         def _fetch_from_db() -> Dict[str, Any]:
             articles, total = self.get_public_feed(
-                category=category,
+                category=category, subcategory=subcategory,
                 region=region,
                 target_date=target_date,
                 article_type=article_type,

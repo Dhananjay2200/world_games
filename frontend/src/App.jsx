@@ -30,7 +30,6 @@ import AdBanner, { AdsProvider } from './components/AdBanner';
 const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
-import { shortenCategory } from './utils/formatters';
 
 function parseRoute(pathname) {
   const clean = pathname.replace(/\/+$/, '') || '/';
@@ -88,7 +87,10 @@ export default function App() {
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   // Taxonomy & Filters (Playbooks & Game News only)
+  const feedRequest = useRef(0);
   const [categories, setCategories] = useState([]);
+  const [subcategories, setSubcategories] = useState({});
+  const [subcategory, setSubcategory] = useState('');
   const [regions, setRegions] = useState([]);
   const [selectedType, setSelectedType] = useState('All'); // All | PLAYBOOK | NEWS
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -184,7 +186,10 @@ export default function App() {
   useEffect(() => {
     fetchTaxonomy()
       .then((tax) => {
-        if (tax?.categories) setCategories(tax.categories);
+        if (tax?.categories) {
+          setCategories(tax.categories);
+          setSubcategories(tax.subcategories || {});
+        }
         if (tax?.regions) setRegions(tax.regions);
       })
       .catch(() => {});
@@ -192,34 +197,37 @@ export default function App() {
     fetchSystemStats()
       .then((st) => setStats(st))
       .catch(() => {});
-  }, []);
+  }, [route.view]);
 
   // Reset catalog page to 1 when filters change
   useEffect(() => {
     setCatalogPage(1);
-  }, [selectedCategory, selectedRegion, selectedType, appliedSearch]);
+  }, [selectedCategory, subcategory, selectedRegion, selectedType, appliedSearch]);
 
   // Load Playbooks & Game News Feed
   const loadFeed = useCallback(async ({ offset = 0, limit = 30, append = false } = {}) => {
+    const requestId = ++feedRequest.current;
     if (append) setLoadingMore(true);
     else setFeedLoading(true);
 
     try {
       const res = await fetchFeed({
-        category: selectedCategory,
+        category: selectedCategory, subcategory,
         region: selectedRegion,
         articleType: selectedType,
         search: appliedSearch,
         limit,
         offset,
       });
+      if (requestId !== feedRequest.current) return;
       const list = Array.isArray(res?.articles) ? res.articles : [];
       setTotalCount(res?.total ?? list.length);
       setArticles((prev) => (append ? [...prev, ...list] : list));
     } catch {
+      if (requestId !== feedRequest.current) return;
       if (!append) {
         // Fallback to sample stories only if backend is unreachable
-        const fallback = SAMPLE_STORIES.map((s) => ({
+        const fallback = selectedCategory !== 'All' ? [] : SAMPLE_STORIES.map((s) => ({
           ...s,
           article_type: 'NEWS',
           category: s.sport || s.category,
@@ -230,10 +238,12 @@ export default function App() {
         setTotalCount(fallback.length);
       }
     } finally {
-      setFeedLoading(false);
-      setLoadingMore(false);
+      if (requestId === feedRequest.current) {
+        setFeedLoading(false);
+        setLoadingMore(false);
+      }
     }
-  }, [selectedCategory, selectedRegion, selectedType, appliedSearch]);
+  }, [selectedCategory, subcategory, selectedRegion, selectedType, appliedSearch]);
 
   useEffect(() => {
     if (route.view === 'catalog') {
@@ -314,6 +324,7 @@ export default function App() {
   const resetAllFilters = () => {
     setSelectedType('All');
     setSelectedCategory('All');
+    setSubcategory('');
     setSelectedRegion('All');
     setSearchQuery('');
     setAppliedSearch('');
@@ -371,7 +382,8 @@ export default function App() {
   const catalogHeading = isFiltered
     ? [
         selectedType === 'PLAYBOOK' ? labels.PLAYBOOK : selectedType === 'NEWS' ? labels.breaking : null,
-        selectedCategory !== 'All' ? labels.category(selectedCategory, shortenCategory(selectedCategory)) : null,
+        selectedCategory !== 'All' ? labels.category(selectedCategory, selectedCategory) : null,
+        subcategory ? labels.category(subcategory, subcategory) : null,
         selectedRegion !== 'All' ? selectedRegion : null,
         appliedSearch ? `"${appliedSearch}"` : null,
       ]
@@ -398,8 +410,12 @@ export default function App() {
         categories={categories}
         regions={regions}
         selectedCategory={selectedCategory}
-        onSelectCategory={(cat) => {
+        subcategories={subcategories}
+        selectedChild={subcategory}
+        onSelectCategory={(cat, child) => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           setSelectedCategory(cat);
+          setSubcategory(child);
           if (route.view !== 'home') navigate('/');
         }}
         selectedRegion={selectedRegion}
@@ -533,7 +549,9 @@ export default function App() {
       <NewsletterFooter
         categories={categories}
         onSelectCategory={(cat) => {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
           setSelectedCategory(cat);
+          setSubcategory('');
           navigate('/catalog');
         }}
         onOpenAll={() => navigate('/catalog')}

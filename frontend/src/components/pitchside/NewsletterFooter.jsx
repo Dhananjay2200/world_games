@@ -72,9 +72,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
   const currentYear = new Date().getFullYear();
   const isLight = theme === 'light';
 
-  const topicList = categories.length > 0
-    ? categories.slice(0, 8)
-    : ['Team Sports', 'Combat Sports', 'Racquet Sports', 'Board & Strategy', 'Traditional Games', 'Athletics'];
+  const topicList = categories;
 
   const handleSubscribe = async (e) => {
     e.preventDefault();

@@ -27,6 +27,7 @@ def _cache_headers(etag: str) -> dict:
 async def get_articles(
     request: Request,
     category: Optional[str] = Query(None),
+    subcategory: Optional[str] = Query(None),
     region: Optional[str] = Query(None),
     date: Optional[str] = Query(None),
     article_type: Optional[str] = Query(None),
@@ -37,7 +38,7 @@ async def get_articles(
 ):
     """Combines 3-way filters: Category, Region, and Date with pagination and zero-DB RAM caching."""
     cache_key = PublisherService.build_feed_cache_key(
-        category=category,
+        category=category, subcategory=subcategory,
         region=region,
         target_date=date,
         article_type=article_type,
@@ -54,7 +55,7 @@ async def get_articles(
             try:
                 return PublisherService(db).fetch_and_cache_public_feed(
                     cache_key=cache_key,
-                    category=category,
+                    category=category, subcategory=subcategory,
                     region=region,
                     target_date=date,
                     article_type=article_type,

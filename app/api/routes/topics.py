@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from app.api.routes.auth import require_admin
 from app.database.session import get_db
 from app.database.models import GameTopic
-from app.services.discovery_service import DiscoveryService, WORLD_REGIONS, GAME_CATEGORIES
+from app.services.discovery_service import DiscoveryService, WORLD_REGIONS
 
 router = APIRouter(prefix="/topics", tags=["Topics"])
 
@@ -49,16 +49,11 @@ def list_topics(
 
 @router.get("/taxonomy")
 def get_taxonomy(db: Session = Depends(get_db)):
-    """Returns supported global regions and merged game categories (new/custom first, existing preserved)."""
     from app.api.routes.editorial import categories
-    legacy_set = {c.casefold() for c in GAME_CATEGORIES}
-    menu_items = [item["name"] for item in categories(db) if item["showInMenu"]]
-    new_or_custom = [name for name in menu_items if name.casefold() not in legacy_set]
-    existing_legacy = [name for name in menu_items if name.casefold() in legacy_set]
-    return {
-        "regions": WORLD_REGIONS,
-        "categories": new_or_custom + existing_legacy,
-    }
+    rows = [row for row in categories(db) if row["showInMenu"]]
+    return {"regions": WORLD_REGIONS, "categories": [row["name"] for row in rows],
+            "subcategories": {row["name"]: [c["name"] for c in row["children"] if c["enabled"]]
+                              for row in rows}}
 
 
 @router.post("/discover")

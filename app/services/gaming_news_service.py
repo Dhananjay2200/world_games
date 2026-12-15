@@ -135,7 +135,7 @@ class GamingNewsService:
         return stories
 
     async def fetch_google_news_rss(self, topic_category: str) -> List[Dict[str, str]]:
-        queries = GOOGLE_NEWS_QUERIES.get(topic_category, GOOGLE_NEWS_QUERIES["Game News"])
+        queries = GOOGLE_NEWS_QUERIES.get(topic_category, [topic_category])
         q = random.choice(queries) + " when:7d"
         encoded = urllib.parse.quote(q)
         is_india = topic_category == "Indian Gaming"
@@ -191,6 +191,7 @@ class GamingNewsService:
         self,
         topic_category: str = "Game News",
         existing_titles: Optional[Set[str]] = None,
+        subcategory: Optional[str] = None,
     ) -> Optional[Dict[str, str]]:
         existing_lower = {t.lower().strip() for t in (existing_titles or set()) if t}
         pool: List[Dict[str, str]] = []
@@ -199,7 +200,7 @@ class GamingNewsService:
             pool.extend(await self.fetch_steam_news(limit_apps=3))
         if topic_category in ("Game News", "Releases", "Updates"):
             pool.extend(await self.fetch_console_rss())
-        pool.extend(await self.fetch_google_news_rss(topic_category))
+        pool.extend(await self.fetch_google_news_rss(subcategory or topic_category))
 
         filters = {
             "Releases": r"release|launch|coming to|out now|arrives|debut",
@@ -212,6 +213,8 @@ class GamingNewsService:
             for item in items:
                 angle = (item.get("news_angle") or "").strip()
                 if not angle or angle.lower() in existing_lower or not item.get("url"):
+                    continue
+                if subcategory and subcategory.casefold() not in angle.casefold():
                     continue
                 if re.search(filters.get(topic_category, ""), angle, re.I):
                     return dict(item, category=topic_category)
