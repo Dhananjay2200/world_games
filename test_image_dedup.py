@@ -200,19 +200,20 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
         import base64
         import json
         cfg = settings.return_value
-        cfg.NVIDIA_API_KEY = "test"
-        cfg.NVIDIA_IMAGE_MODEL = "black-forest-labs/flux-3-image-klein"
+        cfg.CLOUDFLARE_ACCOUNT_ID = "account"
+        cfg.CLOUDFLARE_API_TOKEN = "test"
         cfg.AWS_L4_IMAGE_ENDPOINT = ""
         out = BytesIO()
         Image.new("RGB", (512, 512), "blue").save(out, "PNG")
 
         def respond(request):
             body = json.loads(request.content)
-            self.assertTrue(request.url.path.endswith("/flux.2-klein-4b"))
-            self.assertEqual(body["height"], 1024)
+            self.assertTrue(request.url.path.endswith("/flux-1-schnell"))
+            self.assertEqual(body["steps"], 4)
+            self.assertEqual(request.headers["Authorization"], "Bearer test")
             self.assertIn("PUBG", body["prompt"])
             self.assertIn("qualification spots", body["prompt"])
-            return httpx.Response(200, json={"artifacts": [{"base64": base64.b64encode(out.getvalue()).decode()}]})
+            return httpx.Response(200, json={"result": {"image": base64.b64encode(out.getvalue()).decode()}})
 
         service = ImageService()
         used = ImageIndex()

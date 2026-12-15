@@ -38,7 +38,11 @@ class Settings(BaseSettings):
     NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
     NVIDIA_MODEL_NAME: str = "nvidia/nemotron-3.5-bolt-e4b"
     NVIDIA_FALLBACK_MODEL: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
-    NVIDIA_IMAGE_MODEL: str = "black-forest-labs/flux.2-klein-4b"
+    CLOUDFLARE_ACCOUNT_ID: str = ""
+    CLOUDFLARE_API_TOKEN: str = ""
+    RAWG_API_KEY: str = ""
+    IGDB_CLIENT_ID: str = ""
+    IGDB_CLIENT_SECRET: str = ""
     AWS_L4_IMAGE_ENDPOINT: str = ""
     GROQ_API_KEY: str = ""
     LLM_TEMPERATURE: float = 0.7
@@ -59,6 +63,13 @@ class Settings(BaseSettings):
     # Permitted Image Provider Keys (Wikimedia Commons is default free provider)
     UNSPLASH_ACCESS_KEY: str = ""
     PEXELS_API_KEY: str = ""
+    RAWG_API_KEY: str = ""
+    IGDB_CLIENT_ID: str = ""
+    IGDB_CLIENT_SECRET: str = ""
+    STEAM_WEB_API_KEY: str = ""
+    CLOUDFLARE_ACCOUNT_ID: str = ""
+    CLOUDFLARE_API_TOKEN: str = ""
+    CLOUDFLARE_IMAGE_MODEL: str = "@cf/black-forest-labs/flux-1-schnell"
 
     # PostgreSQL Database Configuration (override in .env)
     DATABASE_URL: str = "postgresql+psycopg2://postgres:your_password@localhost:5432/world_games_ai"

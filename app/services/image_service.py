@@ -4,6 +4,7 @@ import base64
 from html import unescape
 from io import BytesIO
 import os
+import logging
 import time
 import re
 from urllib.parse import urlsplit
@@ -137,7 +138,7 @@ async def photo_hash(client, url):
             "upload.wikimedia.org", "thumb.wikimedia.org", "live.staticflickr.com",
             "images.pexels.com", "images.unsplash.com", "pd.w.org",
             "shared.fastly.steamstatic.com", "shared.akamai.steamstatic.com",
-            "cdn.cloudflare.steamstatic.com",
+            "cdn.cloudflare.steamstatic.com", "media.rawg.io", "images.igdb.com",
         } or parsed.port not in (None, 443) or parsed.username is not None:
             return None
         async with client.stream("GET", url, follow_redirects=False) as response:
@@ -157,7 +158,18 @@ async def photo_hash(client, url):
 _openverse_retry_at = 0.0
 
 
+# RAWG requires its key in the query string. Suppress HTTPX's URL log for this API.
+logging.getLogger("httpx").addFilter(lambda record: "api.rawg.io" not in record.getMessage())
+
+
+def game_asset(source, name, url):
+    return {"image_url": url, "title": name, "caption": f"{name} game artwork",
+            "attribution": f"{source} | {name}", "license": "Game publisher rights reserved"}
+
+
 class ImageService:
+    _twitch_token = None
+
     headers = {"User-Agent": "WorldGame/1.0 (https://worldgame.in)"}
 
     async def unsplash(self, client, query, offset):
@@ -302,6 +314,59 @@ class ImageService:
                     "license": "Steam Storefront Press",
                 }
 
+            if str(appid).isdigit() and related(query, "", name):
+                details = await client.get("https://store.steampowered.com/api/appdetails",
+                                           params={"appids": appid, "filters": "screenshots"}, timeout=4)
+                details.raise_for_status()
+                data = details.json().get(str(appid), {}).get("data") or {}
+                for shot in (data.get("screenshots") or [])[:4]:
+                    if shot.get("path_full"):
+                        yield game_asset("Steam", name, shot["path_full"])
+                return
+
+    async def rawg(self, client, query, offset):
+        key = get_settings().RAWG_API_KEY.strip()
+        if offset or not key:
+            return
+        response = await client.get("https://api.rawg.io/api/games",
+                                    params={"key": key, "search": query, "page_size": 5}, timeout=4)
+        response.raise_for_status()
+        for game in response.json().get("results") or []:
+            name = plain(game.get("name"))
+            for url in [game.get("background_image"), *[shot.get("image") for shot in
+                                                       (game.get("short_screenshots") or [])[:4]]]:
+                if url and url.startswith("https://media.rawg.io/"):
+                    yield game_asset("RAWG", name, url)
+
+    async def igdb(self, client, query, offset):
+        settings = get_settings()
+        cid, secret = settings.IGDB_CLIENT_ID.strip(), settings.IGDB_CLIENT_SECRET.strip()
+        term = normalized(query)[:120]
+        if offset or not cid or not secret or not term:
+            return
+        cached = ImageService._twitch_token
+        if not cached or cached[0] != cid or cached[1] <= time.monotonic():
+            auth = await client.post("https://id.twitch.tv/oauth2/token", data={
+                "client_id": cid, "client_secret": secret, "grant_type": "client_credentials"}, timeout=4)
+            auth.raise_for_status()
+            token = auth.json()
+            cached = (cid, time.monotonic() + int(token["expires_in"]) - 60, token["access_token"])
+            ImageService._twitch_token = cached
+        response = await client.post("https://api.igdb.com/v4/games",
+            headers={"Client-ID": cid, "Authorization": f"Bearer {cached[2]}", "Content-Type": "text/plain"},
+            content=f'search "{term}"; fields name,artworks.image_id,screenshots.image_id,cover.image_id; limit 5;',
+            timeout=4)
+        if response.status_code == 401:
+            ImageService._twitch_token = None
+        response.raise_for_status()
+        for game in response.json():
+            for item in [*(game.get("artworks") or [])[:3], *(game.get("screenshots") or [])[:4],
+                         game.get("cover") or {}]:
+                image_id = item.get("image_id", "")
+                if re.fullmatch(r"[a-zA-Z0-9_-]+", image_id):
+                    yield game_asset("IGDB", plain(game.get("name")),
+                                     f"https://images.igdb.com/igdb/image/upload/t_720p/{image_id}.jpg")
+
     async def wikipedia_images(self, client, query, offset):
         """Free no-key Wikipedia pageimages search for games, consoles, studios, and esports."""
         if offset:
@@ -366,7 +431,7 @@ class ImageService:
     async def _choose(self, client, topic, headline, used, category=None):
         global _openverse_retry_at
         tried = set()
-        providers = (self.steam_store, self.wikipedia_images, self.unsplash, self.pexels,
+        providers = (self.steam_store, self.rawg, self.igdb, self.wikipedia_images, self.unsplash, self.pexels,
                      self.commons, self.wordpress, self.openverse)
         from app.services.topic_cycles import SPORTS
         sport = category in SPORTS or any(topic.casefold() == name.casefold()
@@ -441,36 +506,33 @@ class ImageService:
         return fname, digest
 
     async def generate_ai_image(self, client, topic_name, category, headline=None, article_content=None, used=None):
-        """Section 12 Order 3: Generate an editorial illustration via NVIDIA NIM (or AWS L4 backup)."""
+        """Generate a cover through Workers AI, with optional AWS backup."""
         settings = get_settings()
         prompt = self._build_ai_image_prompt(topic_name, category, headline, article_content)
         raw_bytes = None
-        provider_label = "NVIDIA NIM"
-
-        nvidia_key = (settings.NVIDIA_API_KEY or "").strip()
-        image_model = (settings.NVIDIA_IMAGE_MODEL or "").strip()
-        if image_model in {"black-forest-labs/flux-3-image-klein", "black-forest-labs/flux.3-image-klein"}:
-            image_model = "black-forest-labs/flux.2-klein-4b"
-        if nvidia_key and nvidia_key != "nvapi-placeholder" and image_model:
+        provider_label = "Cloudflare Workers AI / FLUX.1 Schnell"
+        account = settings.CLOUDFLARE_ACCOUNT_ID.strip()
+        token = settings.CLOUDFLARE_API_TOKEN.strip()
+        if account and token:
             try:
                 resp = await client.post(
-                    f"https://ai.api.nvidia.com/v1/genai/{image_model}",
-                    headers={"Authorization": f"Bearer {nvidia_key}", "Accept": "application/json"},
-                    json={"prompt": prompt, "width": 1024, "height": 1024},
-                    timeout=30,
-                )
+                    f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-1-schnell",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"prompt": prompt, "steps": 4}, timeout=30)
                 resp.raise_for_status()
                 if resp.headers.get("content-type", "").startswith("image/"):
                     raw_bytes = resp.content
                 else:
                     data = resp.json()
-                    b64 = (((data.get("artifacts") or [{}])[0]).get("base64")
-                           or ((data.get("data") or [{}])[0]).get("b64_json") or data.get("image"))
-                    if b64:
-                        raw_bytes = base64.b64decode(b64)
-            except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+                    raw_bytes = base64.b64decode(data.get("result", data)["image"], validate=True)
+                if not raw_bytes:
+                    raise ValueError("Empty image")
+                await asyncio.to_thread(fingerprint, raw_bytes)
+            except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError,
+                    OSError, SyntaxError, Image.DecompressionBombError) as exc:
+                raw_bytes = None
                 status = getattr(getattr(exc, "response", None), "status_code", None)
-                logger.warning("NVIDIA image generation failed (%s): %s", image_model, status or type(exc).__name__)
+                logger.warning("Workers AI generation failed: %s", status or type(exc).__name__)
 
         if raw_bytes is None and (settings.AWS_L4_IMAGE_ENDPOINT or "").strip():
             try:
