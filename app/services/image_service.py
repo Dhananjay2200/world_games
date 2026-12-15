@@ -27,6 +27,24 @@ _NOISE_WORDS = {
     "broadcast", "scheduled", "worldwide", "anniversary", "tournament", "global",
     "report", "reports", "says", "details", "everything", "know", "guide", "tips",
     "against", "returns", "win", "wins", "gaming", "game", "games", "esports",
+    "air", "lite", "version", "gb", "mb", "keeps", "keep", "player", "players",
+    "eligible", "events", "all", "one", "two", "three", "monday", "tuesday",
+    "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow",
+    "series", "prize", "pool", "rolls", "out", "new", "pro", "edition", "special",
+}
+
+_OFFTOPIC_PHOTO_RE = re.compile(
+    r"\b(?:airplane|aircraft|airline|airlines|airport|aviation|airbus|boeing|runway|cockpit|jetliner|bangkok air)\b",
+    re.I,
+)
+
+_GAMING_CONTEXT_WORDS = {
+    "game", "games", "gaming", "gamer", "gamers", "esport", "esports",
+    "controller", "console", "playstation", "ps5", "ps4", "xbox", "nintendo",
+    "switch", "steam", "arcade", "pc", "keyboard", "headset", "tournament",
+    "arena", "lan", "joystick", "vr", "gpu", "cpu", "monitor", "setup",
+    "pubg", "bgmi", "krafton", "valorant", "counter", "strike", "dota",
+    "league", "capcom", "mega", "man", "riot", "valve", "fortnite",
 }
 
 _GENERIC_TOPICS = {
@@ -102,15 +120,21 @@ def queries(topic, headline, category=None):
         yield fb, "", 30
 
 
-def related(term, subject, title):
+def related(term, subject, title, *, is_stock_photo=False):
     """Require evidence in provider metadata, never the generated caption."""
-    title = title.replace("_", " ").replace("-", " ").casefold()
+    if is_stock_photo and _OFFTOPIC_PHOTO_RE.search(title or "") and not _OFFTOPIC_PHOTO_RE.search(term or ""):
+        return False
+    title_norm = (title or "").replace("_", " ").replace("-", " ").casefold()
+    title_words = set(re.findall(r"\w+", title_norm))
+    if is_stock_photo and not (title_words & _GAMING_CONTEXT_WORDS):
+        # Prevent homonyms like "Air" -> airplane or "Malta" -> beach from matching gaming news
+        return False
     if subject:
         subj = subject.replace("-", " ").casefold()
-        if subj in title:
+        if subj in title_norm:
             return True
         subj_words = set(re.findall(r"\w+", subj))
-        if subj_words and subj_words.issubset(set(re.findall(r"\w+", title))):
+        if subj_words and subj_words.issubset(title_words):
             return True
     ignored = {"the", "a", "an", "and", "of", "for", "to", "on", "in", "with", "at",
                "from", "is", "as", "new", "news", "how", "why", "what", "after", "vs",
@@ -124,7 +148,7 @@ def related(term, subject, title):
         words.update(("football", "soccer"))
     if words & {"esport", "esports", "gaming", "gamer"}:
         words.update(("esport", "esports", "gaming", "gamer", "tournament", "controller", "pc"))
-    return bool(words.intersection(re.findall(r"\w+", title)))
+    return bool(words.intersection(title_words))
 
 
 async def photo_hash(client, url):
@@ -343,8 +367,19 @@ class ImageService:
 
     async def _choose(self, client, topic, headline, used, backups=None, category=None):
         tried = set()
-        for term, subject, offset in queries(topic, headline, category=category):
-            for provider in (
+        stock_providers = {self.unsplash, self.pexels, self.commons, self.wordpress, self.openverse}
+        providers = (
+            (
+                self.steam_store,
+                self.wikipedia_images,
+                self.unsplash,
+                self.pexels,
+                self.commons,
+                self.wordpress,
+                self.openverse,
+            )
+            if headline
+            else (
                 self.unsplash,
                 self.pexels,
                 self.steam_store,
@@ -352,10 +387,17 @@ class ImageService:
                 self.commons,
                 self.wordpress,
                 self.openverse,
-            ):
+            )
+        )
+        for term, subject, offset in queries(topic, headline, category=category):
+            for provider in providers:
                 try:
-                    async for image in provider(client, term, offset):
-                        if not related(term, subject, image["title"]):
+                    is_stock = provider in stock_providers
+                    search_term = term
+                    if is_stock and not (set(re.findall(r"\w+", term.casefold())) & _GAMING_CONTEXT_WORDS):
+                        search_term = f"{term} gaming"
+                    async for image in provider(client, search_term, offset):
+                        if not related(term, subject, image["title"], is_stock_photo=is_stock):
                             continue
                         url = image.get("image_url")
                         if not url or len(url) > 1000 or url in tried:
