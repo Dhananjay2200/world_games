@@ -146,3 +146,12 @@ class DedupDecision(Base):
     layer = Column(String(2), nullable=False)
     action = Column(String(20), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+class ArticleTranslation(Base):
+    __tablename__ = "article_translations"
+
+    article_id = Column(Integer, ForeignKey("game_articles.id", ondelete="CASCADE"), primary_key=True)
+    language = Column(String(2), primary_key=True)
+    section = Column(String(8), primary_key=True)
+    fingerprint = Column(String(64), nullable=False)
+    payload = Column(Text, nullable=False)

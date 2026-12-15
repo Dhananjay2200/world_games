@@ -1,3 +1,4 @@
+import { useLabels } from '../../languages';
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { shortenCategory } from '../../utils/formatters';
@@ -43,6 +44,7 @@ const SOCIAL_LINKS = [
 ];
 
 export default function NewsletterFooter({ categories = [], onSelectCategory, onOpenAll, onGoHome, onOpenPrivacy, onNavigatePage, onOpenCookieSettings, theme = 'dark' }) {
+  const labels = useLabels();
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -133,7 +135,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           {/* 2. Explore Topics Column */}
           <div className="space-y-4">
             <h3 className="text-center font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
-              Explore Topics
+              {labels.topics}
             </h3>
             <div className="grid grid-cols-2 gap-x-6 gap-y-2.5">
               {topicList.map((cat) => (
@@ -161,7 +163,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           {/* 3. Quick Links Column */}
           <div className="space-y-4 text-center md:text-left">
             <h3 className="font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
-              Quick Links
+              {labels.links}
             </h3>
             <div className="flex flex-col items-center md:items-start gap-2.5">
               {[
@@ -186,7 +188,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
           {/* 4. Reach Us Column */}
           <div className="space-y-4">
             <h3 className="font-display text-lg font-bold tracking-tight text-[var(--wg-text)]">
-              Reach Us
+              {labels.contact}
             </h3>
             <div className="bg-[var(--wg-input-bg)] rounded-[12px] p-4 border border-[var(--wg-border)] space-y-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--wg-muted)]">
@@ -194,14 +196,14 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               </div>
               <form onSubmit={handleSubscribe} className="space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <label htmlFor="wg-footer-email" className="sr-only">Your email</label>
+                  <label htmlFor="wg-footer-email" className="sr-only">{labels.email}</label>
                   <input
                     id="wg-footer-email"
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Your email"
+                    placeholder={labels.email}
                     className="flex-1 min-w-0 h-11 px-4 rounded-full bg-[var(--wg-surface)] border border-[var(--wg-border)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
                   />
                   <button
@@ -251,7 +253,7 @@ export default function NewsletterFooter({ categories = [], onSelectCategory, on
               onClick={() => onOpenCookieSettings?.()}
               className="hover:text-[#7C3AED] transition-colors cursor-pointer"
             >
-              Cookie Settings
+              {labels.cookies}
             </button>
           </div>
           <div>

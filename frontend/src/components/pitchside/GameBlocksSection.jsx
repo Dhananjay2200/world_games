@@ -1,3 +1,4 @@
+import { useLabels } from '../../languages';
 import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, Flame, Gamepad2, Globe2, Sparkles, Trophy } from 'lucide-react';
 
@@ -5,6 +6,7 @@ const PLATFORMS = ['All', 'PC', 'PlayStation', 'Xbox', 'Nintendo', 'Mobile'];
 const COUNTRIES = ['India', 'USA', 'Japan', 'United Kingdom', 'South Korea', 'Brazil', 'Germany'];
 
 export default function GameBlocksSection({ articles = [], onSelectArticle, onQuickSearch }) {
+  const labels = useLabels();
   const [platform, setPlatform] = useState('All');
 
   const platformFiltered = useMemo(() => {
@@ -44,7 +46,7 @@ export default function GameBlocksSection({ articles = [], onSelectArticle, onQu
           <div className="flex items-center gap-2.5">
             <Gamepad2 className="w-5 h-5 text-[#7C3AED]" />
             <h2 className="font-display text-xl sm:text-2xl font-bold text-[var(--wg-text)]">
-              Platforms &amp; Esports
+              {labels.platforms}
             </h2>
           </div>
 
@@ -109,9 +111,9 @@ export default function GameBlocksSection({ articles = [], onSelectArticle, onQu
       {/* New Releases, Guides & Tips, Popular in India */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {[
-          { title: 'New Releases & Updates', icon: Flame, items: newReleases.length ? newReleases : articles.slice(0, 3) },
-          { title: 'Guides & Tips', icon: Sparkles, items: guidesTips.length ? guidesTips : articles.slice(0, 3) },
-          { title: 'Popular in India', icon: Trophy, items: indiaPopular },
+          { title: labels.releases, icon: Flame, items: newReleases.length ? newReleases : articles.slice(0, 3) },
+          { title: labels.tips, icon: Sparkles, items: guidesTips.length ? guidesTips : articles.slice(0, 3) },
+          { title: labels.india, icon: Trophy, items: indiaPopular },
         ].map((block) => {
           const Icon = block.icon;
           return (
@@ -144,7 +146,7 @@ export default function GameBlocksSection({ articles = [], onSelectArticle, onQu
       <div className="wg-surface p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-sm font-bold text-[var(--wg-text)]">
           <Globe2 className="w-4 h-4 text-[#7C3AED]" />
-          <span className="font-display">Games Around the World:</span>
+          <span className="font-display">{labels.world}</span>
         </div>
         <div className="flex flex-wrap gap-2">
           {COUNTRIES.map((c) => (

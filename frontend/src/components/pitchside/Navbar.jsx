@@ -1,3 +1,4 @@
+import { languages, useLabels } from '../../languages';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -148,6 +149,7 @@ const TYPE_TABS = [
 ];
 
 export default function Navbar({
+  language, onLanguage,
   selectedType,
   onSelectType,
   categories = [],
@@ -166,6 +168,7 @@ export default function Navbar({
   theme = 'dark',
   onToggleTheme,
 }) {
+  const labels = useLabels();
   const [scrolled, setScrolled] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -253,7 +256,7 @@ export default function Navbar({
                       className="absolute inset-0 rounded-[10px] bg-[#7C3AED] shadow-sm"
                     />
                   )}
-                  <span className="relative z-10">{tab.label}</span>
+                  <span className="relative z-10">{labels[tab.id]}</span>
                 </button>
               );
             })}
@@ -261,6 +264,17 @@ export default function Navbar({
 
           {/* Category Dropdown, Region Dropdown, Search, Theme Toggle & Sign-In */}
           <div className="flex items-center gap-2">
+            <label className="relative flex h-11 items-center justify-center rounded-xl focus-within:ring-2 focus-within:ring-violet-500 border border-[var(--wg-border)] bg-[var(--wg-surface)] gap-1.5 px-2.5 text-xs">
+              <Globe2 className="h-4 w-4 text-[#7C3AED]" />
+              <span className="hidden xl:inline">{labels.name}</span>
+              <span className="uppercase xl:hidden">{language}</span>
+              <select aria-label="Language" value={language} onChange={event => onLanguage(event.target.value)}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" dir="ltr">
+                {Object.entries(languages).map(([code, entry]) => (
+                  <option key={code} value={code} lang={code}>{entry.name}</option>
+                ))}
+              </select>
+            </label>
             {/* Category Dropdown (Desktop) */}
             <ThemedDropdown
               label="Filter by category"
@@ -271,7 +285,7 @@ export default function Navbar({
               className="hidden lg:block"
               triggerClass="min-h-[42px] px-2.5 max-w-[185px] sm:text-sm"
               options={[
-                { value: 'All', label: 'All Categories' },
+                { value: 'All', label: labels.categories },
                 ...categories.map((cat) => ({ value: cat, label: shortenCategory(cat) })),
               ]}
             />
@@ -287,7 +301,7 @@ export default function Navbar({
                 className="hidden xl:block"
                 triggerClass="min-h-[42px] px-2.5 max-w-[160px] sm:text-sm"
                 options={[
-                  { value: 'All', label: 'All Regions' },
+                  { value: 'All', label: labels.regions },
                   ...regions.map((reg) => ({ value: reg, label: reg })),
                 ]}
               />
@@ -304,7 +318,7 @@ export default function Navbar({
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search games & news..."
+                  placeholder={labels.search}
                   autoFocus
                   className="min-h-[44px] w-40 sm:w-48 px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
                 />
@@ -390,7 +404,7 @@ export default function Navbar({
                         className="w-full flex items-center gap-2 px-3 py-2 rounded-[10px] text-xs font-semibold text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                       >
                         <LogOut className="w-3.5 h-3.5" />
-                        <span>Log out</span>
+                        <span>{labels.logout}</span>
                       </button>
                     </motion.div>
                   )}
@@ -401,8 +415,8 @@ export default function Navbar({
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  aria-label="Sign in"
-                  title="Sign in"
+                  aria-label={labels.login}
+                  title={labels.login}
                   className="min-w-[44px] min-h-[44px] rounded-full md:rounded-[12px] md:bg-[#7C3AED] md:hover:brightness-110 text-[var(--wg-text)] md:text-white transition-all flex items-center justify-center cursor-pointer"
                 >
                   <User className="w-4 h-4" />
@@ -428,7 +442,7 @@ export default function Navbar({
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setSearchOpen(false);
                 }}
-                placeholder="Search games, playbooks, or news..."
+                placeholder={labels.search}
                 autoFocus
                 className="flex-1 min-w-0 min-h-[42px] px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none focus:border-[#7C3AED]"
               />
@@ -456,7 +470,7 @@ export default function Navbar({
               className="flex-1 min-w-0"
               triggerClass="w-full min-h-[40px] px-2.5"
               options={[
-                { value: 'All', label: 'All Categories' },
+                { value: 'All', label: labels.categories },
                 ...categories.map((cat) => ({ value: cat, label: shortenCategory(cat) })),
               ]}
             />
@@ -470,7 +484,7 @@ export default function Navbar({
                 className="flex-1 min-w-0"
                 triggerClass="w-full min-h-[40px] px-2.5"
                 options={[
-                  { value: 'All', label: 'All Regions' },
+                  { value: 'All', label: labels.regions },
                   ...regions.map((reg) => ({ value: reg, label: reg })),
                 ]}
               />
@@ -484,7 +498,7 @@ export default function Navbar({
         aria-label="Mobile content switcher"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none"
       >
-        <div className="pointer-events-auto wg-surface p-1.5 grid grid-cols-3 gap-1">
+        <div className="pointer-events-auto wg-surface max-w-full p-1.5 grid grid-cols-3 gap-1">
           {TYPE_TABS.map((tab) => {
             const active = selectedType === tab.id;
             return (
@@ -492,11 +506,11 @@ export default function Navbar({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectType(tab.id)}
-                className={`min-h-[44px] px-3 rounded-[10px] text-sm font-semibold whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                className={`min-h-[44px] px-3 rounded-[10px] text-xs font-semibold break-words transition-colors duration-150 cursor-pointer ${
                   active ? 'bg-[#7C3AED] text-white shadow-sm' : 'text-[var(--wg-muted)]'
                 }`}
               >
-                {tab.label}
+                {labels[tab.id]}
               </button>
             );
           })}

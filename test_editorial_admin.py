@@ -213,6 +213,37 @@ class EditorialTests(TestCase):
         self.client.headers.pop("Authorization")
         self.assertEqual(self.client.get(url).status_code, 401)
 
+    def test_public_translation(self):
+        from app.services import translation
+        from app.database.models import GameArticle
+        self.client.headers.pop("Authorization")
+        path = "/api/v1/articles/id/1/translation/"
+        with patch.object(translation, "SessionLocal", self.session), patch.object(
+            translation, "_generate", side_effect=lambda model, lang, fields:
+                {key: lang + value for key, value in fields.items()}
+        ) as generate:
+            self.assertEqual(self.client.get(path+"en").status_code, 400)
+            self.assertEqual(self.client.get(path+"gu").status_code, 404)
+            generate.assert_not_called()
+            with self.session() as db:
+                db.get(GameArticle, 1).status = "PUBLISHED"
+                db.commit()
+            for lang in translation.LANGUAGES:
+                card = self.client.get(path+lang).json()
+                self.assertEqual(card["title"], lang+"Story 0")
+                self.assertNotIn("content", card)
+            self.assertEqual(generate.call_count, 14)
+            self.assertEqual(self.client.get(path+"gu?full=true").json()["content"], "guArticle body")
+            self.client.get(path+"gu?full=true")
+            self.assertEqual(generate.call_count, 15)
+            with self.session() as db:
+                row = db.get(GameArticle, 1)
+                self.assertEqual(row.content, "Article body")
+                row.title = "New title"
+                db.commit()
+            self.assertEqual(self.client.get(path+"gu").json()["title"], "guNew title")
+            self.assertEqual(generate.call_count, 16)
+
     def test_inventory_and_preview(self):
         result = self.client.get(self.url).json()
         self.assertEqual([a["status"] for a in result["articles"]], ["IN_REVIEW", "IN_REVIEW", "READY", "DRAFT"])

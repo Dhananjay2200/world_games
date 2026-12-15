@@ -139,3 +139,10 @@ async def get_article_by_id(article_id: int, request: Request):
         media_type="application/json",
         headers=_cache_headers(etag),
     )
+
+
+@router.get("/id/{article_id}/translation/{language}")
+def translated_article(article_id: int, language: str, response: Response, full: bool = False):
+    from app.services.translation import translate_article
+    response.headers["Cache-Control"] = "no-store"
+    return translate_article(article_id, language, full)

@@ -1,3 +1,4 @@
+import { useLabels } from '../languages';
 import ImageCredit from './ImageCredit';
 import React, { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -35,6 +36,7 @@ import {
 import { ArticleCard } from './NewsGrid';
 
 export default function ArticleDetail({ article, onBack, onSelectArticle }) {
+  const labels = useLabels();
   const [scrollProgress, setScrollProgress] = useState(0);
   const [relatedArticles, setRelatedArticles] = useState([]);
   const [likesCount, setLikesCount] = useState(article?.likes_count ?? 0);
@@ -229,7 +231,7 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-[12px] bg-[var(--wg-surface)] border border-[var(--wg-border)] text-xs font-semibold text-[var(--wg-muted)] hover:text-[var(--wg-text)] hover:border-[#7C3AED]/60 transition-all cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 text-[#7C3AED]" />
-            Back to World Game
+            {labels.home}
           </button>
         </div>
 
@@ -434,7 +436,7 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
             >
               <Share2 className="w-4 h-4 text-[#10B981]" />
               <span className="tabular-nums">{sharesCount}</span>
-              <span>Share</span>
+              <span>{labels.share}</span>
             </button>
 
             <span className="inline-flex items-center gap-2 text-sm text-[#9CA3AF] ml-auto tabular-nums">
@@ -445,7 +447,7 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
 
           {/* Comment Composer */}
           <form onSubmit={handlePostComment} className="p-5 rounded-2xl bg-[#151A23] border border-[#232A38] space-y-3">
-            <h3 className="font-display font-bold text-lg text-[#F3F4F6]">Join the Discussion</h3>
+            <h3 className="font-display font-bold text-lg text-[#F3F4F6]">{labels.discussion}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <input
                 type="text"
@@ -453,7 +455,7 @@ export default function ArticleDetail({ article, onBack, onSelectArticle }) {
                 maxLength={80}
                 value={commentAuthor}
                 onChange={(e) => setCommentAuthor(e.target.value)}
-                placeholder="Your name"
+                placeholder={labels.username}
                 className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0E14] border border-[#232A38] text-base text-[#F3F4F6] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#FF6A2B]"
               />
               <input

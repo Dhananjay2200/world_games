@@ -1,3 +1,4 @@
+import { useLabels } from '../../languages';
 import React, { useRef, useState } from 'react';
 import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import { ArrowUpRight, BookOpen, Globe2, Newspaper } from 'lucide-react';
@@ -15,6 +16,7 @@ export default function Hero({
   onOpenFeatured,
   onBrowseAll,
 }) {
+  const labels = useLabels();
   const reduceMotion = useReducedMotion();
   const sectionRef = useRef(null);
   const slabRef = useRef(null);
@@ -105,7 +107,7 @@ export default function Hero({
                     : 'bg-[#A3E635] text-[#0B0E17]'
                 }`}
               >
-                {featuredArticle?.article_type === 'NEWS' ? 'Breaking News' : 'Latest Playbook'}
+                {featuredArticle?.article_type === 'NEWS' ? labels.breaking : labels.guide}
               </span>
               {featuredArticle && (
                 <span
@@ -131,7 +133,7 @@ export default function Hero({
                 onClick={() => (featuredArticle ? onOpenFeatured?.(featuredArticle) : onBrowseAll?.())}
                 className="pitch-btn min-h-[48px] px-6 rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-white font-semibold text-base inline-flex items-center gap-2 shadow-[0_14px_32px_-6px_rgba(124,58,237,0.55)] cursor-pointer"
               >
-                <span>{featuredArticle ? 'Read Full Dispatch' : 'Explore Catalog'}</span>
+                <span>{featuredArticle ? labels.read : labels.All}</span>
                 <ArrowUpRight className="w-4 h-4" />
               </button>
               <button
@@ -139,7 +141,7 @@ export default function Hero({
                 onClick={onBrowseAll}
                 className="pitch-btn min-h-[48px] px-5 rounded-[12px] bg-transparent hover:bg-[#A3E635]/10 border-2 border-[#A3E635] text-[#A3E635] font-semibold text-sm transition-colors cursor-pointer"
               >
-                Browse All Playbooks & News
+                {labels.catalog}
               </button>
             </div>
           </motion.div>
@@ -186,21 +188,21 @@ export default function Hero({
                   <div className="rounded-[12px] p-3.5 bg-[#0B0E17]/60 border border-white/10">
                     <div className="flex items-center gap-1.5 text-[11px] text-[#8A91A8] mb-1">
                       <BookOpen className="w-3.5 h-3.5 text-[#A3E635]" />
-                      <span>Playbooks</span>
+                      <span>{labels.PLAYBOOK}</span>
                     </div>
                     <div className="font-display text-2xl sm:text-3xl font-bold tabular-nums">{playbookCount}</div>
                   </div>
                   <div className="rounded-[12px] p-3.5 bg-[#0B0E17]/60 border border-white/10">
                     <div className="flex items-center gap-1.5 text-[11px] text-[#8A91A8] mb-1">
                       <Newspaper className="w-3.5 h-3.5 text-[#7C3AED]" />
-                      <span>News</span>
+                      <span>{labels.NEWS}</span>
                     </div>
                     <div className="font-display text-2xl sm:text-3xl font-bold tabular-nums">{newsCount}</div>
                   </div>
                   <div className="rounded-[12px] p-3.5 bg-[#0B0E17]/60 border border-white/10">
                     <div className="flex items-center gap-1.5 text-[11px] text-[#8A91A8] mb-1">
                       <Globe2 className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Genres</span>
+                      <span>{labels.genres}</span>
                     </div>
                     <div className="font-display text-2xl sm:text-3xl font-bold tabular-nums">{categoriesCount}</div>
                   </div>

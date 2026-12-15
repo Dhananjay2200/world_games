@@ -70,6 +70,7 @@ class Settings(BaseSettings):
 
     # Admin Portal Authentication (Compulsory from .env)
     ADMIN_TOTP_SECRET: str = ""
+    LOCAL_TRANSLATION_MODEL: str = "gemma3:4b"
     ADMIN_USERNAME: str = ""
     ADMIN_PASSWORD: str = ""
     JWT_SECRET_KEY: str = Field(default_factory=lambda: secrets.token_urlsafe(32))

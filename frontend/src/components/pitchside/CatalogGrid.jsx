@@ -1,3 +1,4 @@
+import { useLabels } from '../../languages';
 import React from 'react';
 import { ArrowUpRight, Calendar, ChevronLeft, ChevronRight, Heart, MapPin, Share2 } from 'lucide-react';
 import { SmartStoryImage } from './TopStories';
@@ -21,6 +22,7 @@ export default function CatalogGrid({
   likedMap = {},
   heading = 'All Playbooks & Game News',
 }) {
+  const labels = useLabels();
   const totalPages = Math.max(1, Math.ceil((totalCount || articles.length) / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
   const startIdx = (safePage - 1) * pageSize;
@@ -100,7 +102,7 @@ export default function CatalogGrid({
                           isNews ? 'bg-[#7C3AED] text-white' : 'bg-[#A3E635] text-[#0B0E17]'
                         }`}
                       >
-                        {isNews ? 'Breaking News' : 'Playbook'}
+                        {isNews ? labels.breaking : labels.guide}
                       </span>
                       <span
                         style={{ backgroundColor: catTheme.pillBg, color: catTheme.pillText }}
@@ -193,7 +195,7 @@ export default function CatalogGrid({
                 className="min-h-[44px] px-4 rounded-[12px] wg-surface text-xs font-semibold inline-flex items-center gap-1 hover:border-[#7C3AED] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
-                <span>Prev</span>
+                <span>{labels.prev}</span>
               </button>
 
               {getPageNumbers().map((pageNum, idx, arr) => {
@@ -222,7 +224,7 @@ export default function CatalogGrid({
                 disabled={safePage >= totalPages || loading}
                 className="min-h-[44px] px-4 rounded-[12px] wg-surface text-xs font-semibold inline-flex items-center gap-1 hover:border-[#7C3AED] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
-                <span>Next</span>
+                <span>{labels.next}</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </nav>
@@ -234,7 +236,7 @@ export default function CatalogGrid({
                   onClick={onViewMore}
                   className="min-h-[48px] px-7 rounded-[12px] bg-[#7C3AED] hover:brightness-110 text-white font-semibold text-sm inline-flex items-center gap-2 shadow-lg transition-all cursor-pointer"
                 >
-                  <span>View More ({totalCount || articles.length})</span>
+                  <span>{labels.more} ({totalCount || articles.length})</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </button>
               ) : (

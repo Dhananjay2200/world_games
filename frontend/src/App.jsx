@@ -1,3 +1,5 @@
+import { languages, LanguageContext } from './languages';
+import { useTranslations } from './useTranslations';
 import { useGoogleAnalytics } from './services/googleAnalytics';
 import React, { Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { ArrowLeft, ArrowUp, Shield } from 'lucide-react';
@@ -318,6 +320,21 @@ export default function App() {
     navigate('/');
   };
 
+  const [preference, setPreference] = useState(() => {
+    try {
+      const value = localStorage.getItem('wg-language');
+      if (Object.hasOwn(languages, value)) return value;
+    } catch {}
+    return 'en';
+  });
+  const language = route.view === 'admin' ? 'en' : preference;
+  const labels = languages[language];
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = ['ar', 'ur'].includes(language) ? 'rtl' : 'ltr';
+  }, [language]);
+  const { localize, message } = useTranslations(language, route, articles, activeArticle);
+
   // Admin Console Route
   if (route.view === 'admin') {
     return (
@@ -333,8 +350,9 @@ export default function App() {
     selectedRegion !== 'All' ||
     Boolean(appliedSearch);
 
-  const featuredArticle = articles[0] || null;
-  const homeGridArticles = articles.slice(0, 12);
+  const localizedArticles = articles.map(localize);
+  const featuredArticle = localizedArticles[0] || null;
+  const homeGridArticles = localizedArticles.slice(0, 12);
   const playbookCount =
     stats?.total_playbooks ??
     stats?.published_playbooks ??
@@ -346,18 +364,24 @@ export default function App() {
 
   const catalogHeading = isFiltered
     ? [
-        selectedType === 'PLAYBOOK' ? 'Game Playbooks' : selectedType === 'NEWS' ? 'Breaking Game News' : null,
+        selectedType === 'PLAYBOOK' ? labels.PLAYBOOK : selectedType === 'NEWS' ? labels.breaking : null,
         selectedCategory !== 'All' ? shortenCategory(selectedCategory) : null,
         selectedRegion !== 'All' ? selectedRegion : null,
         appliedSearch ? `"${appliedSearch}"` : null,
       ]
         .filter(Boolean)
         .join(' · ')
-    : 'All Playbooks & Game News';
+    : labels.catalog;
 
   return (
+    <LanguageContext.Provider value={language}>
     <div className="min-h-screen flex flex-col">
       <Navbar
+        language={language}
+        onLanguage={value => {
+          setPreference(value);
+          try { localStorage.setItem('wg-language', value); } catch {}
+        }}
         selectedType={selectedType}
         onSelectType={(tp) => {
           setSelectedType(tp);
@@ -390,6 +414,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
       />
 
+      {message && <p role="status" className="text-center py-2 text-sm text-[var(--wg-muted)]">{labels[message]}</p>}
       <AdBanner slot="header" />
 
       {route.view === 'privacy' ? (
@@ -407,7 +432,7 @@ export default function App() {
           ) : (
             <Suspense fallback={<BrandLoader label="Loading article…" />}>
               <ArticleDetail
-                article={activeArticle}
+                article={localize(activeArticle)}
                 onBack={() => navigate('/')}
                 onSelectArticle={openStory}
               />
@@ -424,12 +449,12 @@ export default function App() {
               className="min-h-[44px] inline-flex items-center gap-2 px-4 rounded-[12px] wg-surface text-sm font-semibold hover:border-[#7C3AED] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4 text-[#7C3AED]" />
-              <span>Back to Home</span>
+              <span>{labels.home}</span>
             </button>
           </div>
 
           <CatalogGrid
-            articles={articles}
+            articles={localizedArticles}
             totalCount={totalCount}
             loading={feedLoading || loadingMore}
             currentPage={catalogPage}
@@ -473,7 +498,7 @@ export default function App() {
           </div>
 
           <GameBlocksSection
-            articles={articles}
+            articles={localizedArticles}
             onSelectArticle={openStory}
             onQuickSearch={(q) => {
               setSearchQuery(q);
@@ -540,5 +565,6 @@ export default function App() {
         onSuccess={handleReaderLogin}
       />
     </div>
+    </LanguageContext.Provider>
   );
 }
