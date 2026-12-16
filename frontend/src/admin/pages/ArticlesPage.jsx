@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  LoaderCircle,
   Pin,
   RefreshCw,
   Search,
@@ -48,6 +49,7 @@ export default function ArticlesPage({
   const [selected, setSelected] = useState(new Set());
   const [notice, setNotice] = useState('');
   const [publishing, setPublishing] = useState(false);
+  const [pendingImages, setPendingImages] = useState(new Set());
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -87,6 +89,15 @@ export default function ArticlesPage({
       notify(err.message || 'Action failed.');
     } finally { setPublishing(false); }
   };
+
+  const replaceImages = (ids) => perform(async () => {
+    setPendingImages(new Set(ids));
+    try {
+      await onAction('image', ids);
+    } finally {
+      setPendingImages(new Set());
+    }
+  }, ids.length === 1 ? 'Image updated.' : 'Images updated.');
 
   const totalWholeBlogLikes = useMemo(
     () => articles.reduce((sum, a) => sum + Number(a.likes_count || 0), 0),
@@ -310,7 +321,7 @@ export default function ArticlesPage({
               <button type="button" onClick={() => window.confirm('Archive selected articles?') && perform(() => onAction('archive', [...selected]), 'Selection archived.')} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
                 Archive selected
               </button>
-              <button type="button" onClick={() => perform(() => onAction('image', [...selected]), 'Images updated.')} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
+              <button type="button" disabled={publishing} onClick={() => replaceImages([...selected])} className="rounded-[10px] bg-[var(--wg-surface)] border border-[var(--wg-border)] px-3 py-1.5 font-semibold cursor-pointer">
                 Re-run image
               </button>
             </div>
@@ -403,8 +414,17 @@ export default function ArticlesPage({
                           <button type="button" disabled={a.status !== 'PUBLISHED'} title={a.hero_pinned ? 'Unpin hero' : 'Pin to hero'} onClick={() => perform(() => onAction(a.hero_pinned ? 'unpin' : 'pin', [a.id]), 'Hero updated.')} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
                             <Pin className="w-4 h-4 text-[#A3E635]" />
                           </button>
-                          <button type="button" title="Replace image" onClick={() => perform(() => onAction('image', [a.id]), 'Image updated.')} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
-                            <ImageIcon className="w-4 h-4" />
+                          <button
+                            type="button"
+                            title={pendingImages.has(a.id) ? 'Replacing image…' : 'Replace image'}
+                            aria-busy={pendingImages.has(a.id)}
+                            disabled={publishing}
+                            onClick={() => replaceImages([a.id])}
+                            className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer disabled:cursor-wait"
+                          >
+                            {pendingImages.has(a.id)
+                              ? <LoaderCircle className="w-4 h-4 animate-spin text-violet-500" />
+                              : <ImageIcon className="w-4 h-4" />}
                           </button>
                           <button
                             type="button"

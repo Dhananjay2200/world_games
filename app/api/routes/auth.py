@@ -16,6 +16,7 @@ from fastapi.security import OAuth2PasswordBearer
 import jwt
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.database.session import SessionLocal, get_db
@@ -334,10 +335,17 @@ def login(req: LoginRequest, request: Request):
     claims = None
     if username and secrets.compare_digest(password.encode(), expected_pwd.encode()):
         from app.api.routes.admin_ops import _ensure_tables, _seed_initial_users
-        _ensure_tables()
         owner = username.lower() == expected_user.lower()
         with SessionLocal() as db:
-            _seed_initial_users(db)
+            try:
+                _ensure_tables()
+                _seed_initial_users(db)
+            except IntegrityError as exc:
+                logger.error("Admin account setup conflict: %s", type(exc.orig).__name__)
+                raise HTTPException(409, "Check the owner username and email for conflicts with team accounts.") from None
+            except SQLAlchemyError as exc:
+                logger.error("Admin account setup failed: %s", type(getattr(exc, "orig", exc)).__name__)
+                raise HTTPException(503, "Admin account database unavailable. Check the server logs.") from None
             member = None if owner else _member(db, username.lower())
             if owner or member:
                 login_email = (

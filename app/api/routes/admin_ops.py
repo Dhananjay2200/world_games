@@ -207,6 +207,14 @@ def _seed_initial_users(db) -> None:
         return
     configured = cfg.ADMIN_EMAIL.strip().lower() or (username if "@" in username else "")
     owner = db.execute(text("SELECT id,email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1")).first()
+    needs_email = not owner or (
+        owner.email.lower() == f"{username}@worldgame.in" and owner.email.lower() != configured
+        and not db.execute(text("SELECT 1 FROM admin_team_logins WHERE user_id=:id"), {"id": owner.id}).first()
+    )
+    if configured and needs_email and db.execute(text("""
+        SELECT 1 FROM admin_team_users WHERE lower(email)=:email AND id<>:id
+    """), {"email": configured, "id": owner.id if owner else -1}).first():
+        raise HTTPException(409, "ADMIN_EMAIL belongs to another team account. Configure a separate owner mailbox.")
     if not owner:
         if not configured:
             return
@@ -217,8 +225,7 @@ def _seed_initial_users(db) -> None:
         owner = db.execute(text("SELECT id,email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1")).first()
         if not owner:
             raise HTTPException(409, "Owner email already in use.")
-    elif (configured and owner.email.lower() == f"{username}@worldgame.in" and owner.email.lower() != configured
-          and not db.execute(text("SELECT 1 FROM admin_team_logins WHERE user_id=:id"), {"id": owner.id}).first()):
+    elif configured and needs_email:
         db.execute(text("UPDATE admin_team_users SET email=:email WHERE id=:id"),
                    {"id": owner.id, "email": configured})
     db.execute(text("""
