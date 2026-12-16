@@ -350,14 +350,11 @@ class ImageService:
                 if url and url.startswith("https://media.rawg.io/"):
                     yield game_asset("RAWG", name, url)
 
-    async def igdb(self, client, query, offset):
-        settings = get_settings()
+    @staticmethod
+    async def igdb_games(client, settings, body, *, fresh=False):
         cid, secret = settings.IGDB_CLIENT_ID.strip(), settings.IGDB_CLIENT_SECRET.strip()
-        term = normalized(query)[:120]
-        if offset or not cid or not secret or not term:
-            return
         cached = ImageService._twitch_token
-        if not cached or cached[0] != cid or cached[1] <= time.monotonic():
+        if fresh or not cached or cached[0] != cid or cached[1] <= time.monotonic():
             auth = await client.post("https://id.twitch.tv/oauth2/token", data={
                 "client_id": cid, "client_secret": secret, "grant_type": "client_credentials"}, timeout=4)
             auth.raise_for_status()
@@ -366,12 +363,21 @@ class ImageService:
             ImageService._twitch_token = cached
         response = await client.post("https://api.igdb.com/v4/games",
             headers={"Client-ID": cid, "Authorization": f"Bearer {cached[2]}", "Content-Type": "text/plain"},
-            content=f'search "{term}"; fields name,artworks.image_id,screenshots.image_id,cover.image_id; limit 5;',
+            content=body,
             timeout=4)
         if response.status_code == 401:
             ImageService._twitch_token = None
         response.raise_for_status()
-        for game in response.json():
+        return response.json()
+
+    async def igdb(self, client, query, offset):
+        settings = get_settings()
+        term = normalized(query)[:120]
+        if offset or not settings.IGDB_CLIENT_ID.strip() or not settings.IGDB_CLIENT_SECRET.strip() or not term:
+            return
+        games = await self.igdb_games(client, settings,
+            f'search "{term}"; fields name,artworks.image_id,screenshots.image_id,cover.image_id; limit 5;')
+        for game in games:
             for item in [*(game.get("artworks") or [])[:3], *(game.get("screenshots") or [])[:4],
                          game.get("cover") or {}]:
                 image_id = item.get("image_id", "")
@@ -522,15 +528,17 @@ class ImageService:
         settings = get_settings()
         prompt = self._build_ai_image_prompt(topic_name, category, headline, article_content)
         raw_bytes = None
-        provider_label = "Cloudflare Workers AI / FLUX.1 Schnell"
+        model = settings.CLOUDFLARE_IMAGE_MODEL
+        provider_label = f"Cloudflare Workers AI / {model}"
         account = settings.CLOUDFLARE_ACCOUNT_ID.strip()
         token = settings.CLOUDFLARE_API_TOKEN.strip()
         if account and token:
             try:
                 resp = await client.post(
-                    f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/black-forest-labs/flux-1-schnell",
+                    f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/{model}",
                     headers={"Authorization": f"Bearer {token}"},
-                    json={"prompt": prompt, "steps": 4}, timeout=30)
+                    json={"prompt": prompt, **({"steps": 4} if model.endswith("/flux-1-schnell") else {})},
+                    timeout=30)
                 resp.raise_for_status()
                 if resp.headers.get("content-type", "").startswith("image/"):
                     raw_bytes = resp.content

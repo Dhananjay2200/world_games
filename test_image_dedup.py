@@ -203,14 +203,18 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
         cfg = settings.return_value
         cfg.CLOUDFLARE_ACCOUNT_ID = "account"
         cfg.CLOUDFLARE_API_TOKEN = "test"
+        cfg.CLOUDFLARE_IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell"
         cfg.AWS_L4_IMAGE_ENDPOINT = ""
         out = BytesIO()
         Image.new("RGB", (512, 512), "blue").save(out, "PNG")
 
         def respond(request):
             body = json.loads(request.content)
-            self.assertTrue(request.url.path.endswith("/flux-1-schnell"))
-            self.assertEqual(body["steps"], 4)
+            self.assertTrue(request.url.path.endswith("/ai/run/" + cfg.CLOUDFLARE_IMAGE_MODEL))
+            if cfg.CLOUDFLARE_IMAGE_MODEL.endswith("/flux-1-schnell"):
+                self.assertEqual(body["steps"], 4)
+            else:
+                self.assertNotIn("steps", body)
             self.assertEqual(request.headers["Authorization"], "Bearer test")
             self.assertIn("PUBG", body["prompt"])
             self.assertIn("qualification spots", body["prompt"])
@@ -225,8 +229,35 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
                         "PUBG PC League", "Two qualification spots", used=used)
                 result = await generate()
                 used.add(result["image_url"], result["image_hash"])
+                cfg.CLOUDFLARE_IMAGE_MODEL = "@cf/example/alternate-model"
                 self.assertFalse(await generate())
                 self.assertEqual(len(list(Path(folder).glob("*.webp"))), 1)
+
+    @patch.object(ImageService, "_twitch_token", None)
+    async def test_live_image_health_statuses(self):
+        from app.services.provider_health import check_image_providers
+        from types import SimpleNamespace
+        cfg = SimpleNamespace(RAWG_API_KEY="secret", IGDB_CLIENT_ID="client", IGDB_CLIENT_SECRET="secret",
+                              CLOUDFLARE_ACCOUNT_ID="account", CLOUDFLARE_API_TOKEN="secret",
+                              CLOUDFLARE_IMAGE_MODEL="@cf/example/alternate-model")
+        def respond(request):
+            if request.url.host == "api.rawg.io":
+                return httpx.Response(429, json={"error": "secret"})
+            if request.url.host == "id.twitch.tv":
+                return httpx.Response(200, json={"access_token": "temporary", "expires_in": 3600})
+            if request.url.host == "api.igdb.com":
+                self.assertEqual(request.headers["Authorization"], "Bearer temporary")
+                return httpx.Response(200, json=[{"id": 1}])
+            self.assertEqual(request.method, "GET")
+            self.assertEqual(request.url.params["name"], cfg.CLOUDFLARE_IMAGE_MODEL)
+            return httpx.Response(200, json={"success": True, "result": [{"name": cfg.CLOUDFLARE_IMAGE_MODEL}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            rows = await check_image_providers(client, cfg)
+            self.assertEqual([row["status"] for row in rows], ["Rate limited", "Healthy", "Healthy"])
+            self.assertNotIn("secret", str(rows))
+            cfg.RAWG_API_KEY = cfg.CLOUDFLARE_API_TOKEN = cfg.IGDB_CLIENT_SECRET = ""
+            rows = await check_image_providers(client, cfg)
+            self.assertEqual([row["status"] for row in rows], ["Not set"] * 3)
 
     async def test_review_and_repair_unrelated_legacy_caption(self):
         self.publish(self.first)

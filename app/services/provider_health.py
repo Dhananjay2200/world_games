@@ -7,12 +7,62 @@ import httpx
 from dotenv import dotenv_values
 
 from app.config import Settings
+from app.services.image_service import ImageService
+
+
+async def check_image_providers(client, s):
+    """Verify API access without generating an image or returning private data."""
+    async def rawg():
+        response = await client.get("https://api.rawg.io/api/games",
+                                    params={"key": s.RAWG_API_KEY.strip(), "page_size": 1})
+        response.raise_for_status()
+        return response.json()["results"]
+
+    async def igdb():
+        return await ImageService.igdb_games(client, s, "fields id; limit 1;", fresh=True)
+
+    async def cloudflare():
+        account = s.CLOUDFLARE_ACCOUNT_ID.strip()
+        model = s.CLOUDFLARE_IMAGE_MODEL
+        response = await client.get(
+            f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/models/search",
+            params={"name": model}, headers={"Authorization": "Bearer " + s.CLOUDFLARE_API_TOKEN.strip()})
+        response.raise_for_status()
+        data = response.json()
+        if not data.get("success"):
+            return "Check failed"
+        return "Healthy" if any(row["name"] == model for row in data["result"]) else "Model unavailable"
+
+    async def probe(fn, *credentials):
+        if not all(value.strip() for value in credentials):
+            return "Not set"
+        try:
+            result = await asyncio.wait_for(fn(), timeout=15)
+            if fn is cloudflare:
+                return result
+            return "Healthy" if isinstance(result, list) and result and result[0].get("id") else "Unexpected reply"
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            return {401: "Access denied", 403: "Access denied", 402: "Payment required",
+                    429: "Rate limited"}.get(code, "Unavailable" if code >= 500 else f"HTTP {code}")
+        except (asyncio.TimeoutError, httpx.TimeoutException):
+            return "Timed out"
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            return "Check failed"
+
+    checks = {
+        "RAWG": probe(rawg, s.RAWG_API_KEY),
+        "IGDB / Twitch": probe(igdb, s.IGDB_CLIENT_ID, s.IGDB_CLIENT_SECRET),
+        "Cloudflare Workers AI (model access)": probe(cloudflare, s.CLOUDFLARE_ACCOUNT_ID, s.CLOUDFLARE_API_TOKEN),
+    }
+    return [{"name": name, "status": status}
+            for name, status in zip(checks, await asyncio.gather(*checks.values()))]
 
 
 async def check_providers():
     s = Settings()
     probes = []
-    known = set()
+    known = {"RAWG_API_KEY", "CLOUDFLARE_API_TOKEN"}
 
     def add(field, name, url, expected, *, auth="Bearer ", header="Authorization", body=None):
         known.add(field)
@@ -77,8 +127,10 @@ async def check_providers():
     add("PEXELS_API_KEY", "Pexels", "https://api.pexels.com/v1/curated?per_page=1", "photos", auth="")
 
     async with httpx.AsyncClient(timeout=12) as client:
-        statuses = await asyncio.gather(*(run() for _, run in probes))
+        statuses, images = await asyncio.gather(
+            asyncio.gather(*(run() for _, run in probes)), check_image_providers(client, s))
     rows = [{"name": name, "status": status} for (name, _), status in zip(probes, statuses)]
+    rows.extend(images)
     for field, value in dotenv_values(".env").items():
         if field not in known and re.fullmatch(r"[A-Z][A-Z0-9_]*_(?:API_KEY|ACCESS_KEY|API_TOKEN)", field):
             rows.append({"name": field, "status": "No check available" if value else "Not set"})
