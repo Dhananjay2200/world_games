@@ -6,9 +6,28 @@ revision loop to guarantee publication-grade athletic & cultural guides.
 
 import json
 from typing import Dict, Tuple
+from sqlalchemy import text
 from app.llm import get_chat_llm
 from app.config import get_settings
+from app.database.session import SessionLocal
 from app.utils.logging import logger
+
+
+def get_quality_threshold() -> float:
+    """Return the active quality pass threshold from admin_platform_settings (fallback to config)."""
+    default = float(get_settings().DEFAULT_QUALITY_THRESHOLD)
+    try:
+        with SessionLocal() as db:
+            raw = db.execute(text("SELECT settings_json FROM admin_platform_settings WHERE id = 1")).scalar()
+            if raw:
+                val = json.loads(raw).get("publishing", {}).get("qualityThreshold")
+                if val is not None and str(val).strip() != "":
+                    num = float(val)
+                    if 1.0 <= num <= 10.0:
+                        return round(num, 1)
+    except Exception:
+        pass
+    return default
 
 CRITERIA_DIMENSIONS = [
     "Rules Accuracy & Clarity",
@@ -44,7 +63,7 @@ Score each dimension from 1 to 10, then provide the overall weighted average sco
 Respond in strict JSON:
 {
   "overall_score": float,
-  "passed": boolean,  // True only if overall_score >= 8.0
+  "passed": boolean,  // True only if overall_score meets the required passing threshold
   "criteria_scores": {
     "Rules Accuracy & Clarity": int,
     "Historical Roots & Cultural Etymology": int,
@@ -107,20 +126,21 @@ class EvaluatorService:
         article_type: str = "PLAYBOOK",
     ) -> Dict:
         """Evaluates article across 11 dimensions (PLAYBOOK) or news editorial rubric (NEWS)."""
+        threshold = get_quality_threshold()
         if article_type == "NEWS":
             sys_prompt = NEWS_EVALUATION_SYSTEM_PROMPT
             user_prompt = f"""Review this breaking sports news article for '{topic_name}' ({category}):
 
 {content}
 
-Minimum passing threshold is {self.settings.DEFAULT_QUALITY_THRESHOLD}/10.0."""
+Minimum passing threshold is {threshold}/10.0."""
         else:
             sys_prompt = EVALUATION_SYSTEM_PROMPT
             user_prompt = f"""Review the following guide for the sport/game '{topic_name}' ({category}):
 
 {content}
 
-Perform full 11-dimension inspection. Minimum passing threshold is {self.settings.DEFAULT_QUALITY_THRESHOLD}/10.0."""
+Perform full 11-dimension inspection. Minimum passing threshold is {threshold}/10.0."""
 
         try:
             resp = await self.eval_llm.ainvoke([
@@ -138,7 +158,7 @@ Perform full 11-dimension inspection. Minimum passing threshold is {self.setting
                 eval_data = json.loads(sanitized, strict=False)
             
             score = float(eval_data.get("overall_score", 7.5))
-            passed = score >= self.settings.DEFAULT_QUALITY_THRESHOLD
+            passed = score >= threshold
             eval_data["passed"] = passed
             eval_data["overall_score"] = score
             return eval_data

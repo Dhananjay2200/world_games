@@ -283,7 +283,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
       <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] p-6 max-w-3xl space-y-4">
         <p className="text-xs text-[var(--wg-muted)]">{{
           general: 'Social links update the footer. Branding, domain and grievance details are saved for reference.',
-          publishing: 'Daily target and interval control automation. Cadence mode and category mix are notes only. Category and Tag controls topic rotation.',
+          publishing: 'Daily target, interval, and quality pass threshold control live automation and evaluation. Cadence mode and category mix are notes only.',
           hero: 'These preferences are saved for reference. The homepage currently features the first article in the feed.',
           languages: 'The indexing preference is saved for reference. Manage crawler access in Integrations.',
           integrations: 'Provider badges show configuration. Use Dashboard for live checks. Clarity ID is saved for reference.',
@@ -317,6 +317,7 @@ export default function SettingsPage({ token = '', onAuthExpired }) {
           <>
             <Field label="Daily Target (min 200)" type="number" min={200} value={settings.publishing.dailyTarget} onChange={(v) => update('publishing', 'dailyTarget', v)} />
             <Field label="Cadence Interval (minutes)" type="number" min={1} value={settings.publishing.cadenceMinutes} onChange={(v) => update('publishing', 'cadenceMinutes', v)} />
+            <Field label="Quality Pass Threshold (1.0 - 10.0)" type="number" min={1} max={10} step="0.1" value={settings.publishing.qualityThreshold ?? 8.0} onChange={(v) => update('publishing', 'qualityThreshold', v)} />
             <Field label="Cadence Mode" value={settings.publishing.cadenceMode} onChange={(v) => update('publishing', 'cadenceMode', v)} />
             <Field label="Category Mix" value={settings.publishing.categoryMix} onChange={(v) => update('publishing', 'categoryMix', v)} />
           </>

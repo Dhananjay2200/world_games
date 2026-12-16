@@ -123,8 +123,9 @@ class PublisherService:
             topic.status = "GENERATED"
 
         # 2. Determine Publication Status
+        from app.services.evaluator_service import get_quality_threshold
         score = float(eval_data.get("overall_score", 8.0))
-        passed = eval_data.get("passed", score >= 8.0)
+        passed = eval_data.get("passed", score >= get_quality_threshold())
         status = "PUBLISHED" if passed else "IN_REVIEW"
         if publish_mode == "draft":
             status = "DRAFT"

@@ -133,6 +133,7 @@ def _default_settings() -> Dict[str, Any]:
             "cadenceMode": "interval",
             "categoryMix": "50% Playbooks / 50% Live News",
             "autoHoldSensitive": False,
+            "qualityThreshold": float(getattr(s, "DEFAULT_QUALITY_THRESHOLD", 8.0) or 8.0),
         },
         "hero": {
             "halfLifeHours": 12,
@@ -720,6 +721,14 @@ def save_admin_settings(payload: Dict[str, Any], _admin: str = Depends(require_a
             if not minimum <= int(raw) <= maximum:
                 raise HTTPException(400, f"{field} must be between {minimum} and {maximum}.")
             section[field] = int(raw)
+    if "qualityThreshold" in pub:
+        try:
+            qt = float(str(pub["qualityThreshold"]).strip())
+        except ValueError:
+            raise HTTPException(400, "Enter a valid number (1.0 - 10.0) for qualityThreshold.")
+        if not 1.0 <= qt <= 10.0:
+            raise HTTPException(400, "qualityThreshold must be between 1.0 and 10.0.")
+        pub["qualityThreshold"] = round(qt, 1)
     db = SessionLocal()
     try:
         raw = db.execute(text("SELECT settings_json FROM admin_platform_settings WHERE id = 1")).scalar()
