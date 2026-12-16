@@ -184,9 +184,9 @@ export const adminMockService = {
     const saved = readStore('users', null);
     if (Array.isArray(saved)) return saved;
     const seeded = [
-      { id: 'u-1', name: 'Yash Talaviya', email: 'yash@kalpitevolution.com', role: 'Owner', totpEnabled: true, lastLogin: 'Today, 09:20 IST' },
-      { id: 'u-2', name: 'Dhananjay', email: 'dhananjay@kalpitevolution.com', role: 'Editor', totpEnabled: true, lastLogin: 'Today, 10:12 IST' },
-      { id: 'u-3', name: 'Esports Analyst', email: 'viewer@worldgame.in', role: 'Viewer', totpEnabled: false, lastLogin: 'Yesterday, 19:05 IST' },
+      { id: 'u-1', name: 'Yash Talaviya', email: 'yash@kalpitevolution.com', role: 'Owner', lastLogin: 'Today, 09:20 IST' },
+      { id: 'u-2', name: 'Dhananjay', email: 'dhananjay@kalpitevolution.com', role: 'Editor', lastLogin: 'Today, 10:12 IST' },
+      { id: 'u-3', name: 'Esports Analyst', email: 'viewer@worldgame.in', role: 'Viewer', lastLogin: 'Yesterday, 19:05 IST' },
     ];
     writeStore('users', seeded);
     return seeded;

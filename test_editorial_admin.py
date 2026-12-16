@@ -29,8 +29,8 @@ class EditorialTests(TestCase):
                 yield db
 
         self.enterContext(patch.dict(app.dependency_overrides, {get_db: database}))
-        self.client = TestClient(app)
-        self.client.headers["Authorization"] = "Bearer " + create_access_token({"role": "admin", "sub": "test", "mfa": True})
+        self.client = TestClient(app, base_url="https://admin.worldgame.in")
+        self.client.headers["Authorization"] = "Bearer " + create_access_token({"role": "admin", "sub": "test", "mfa": True, "method": "email_otp"})
         self.root = "/api/v1/admin-ops/"
         self.url = self.root + "inventory"
         self.addCleanup(cache_service.invalidate)
@@ -238,7 +238,7 @@ class EditorialTests(TestCase):
         password = token_urlsafe()
         config = auth.get_settings().model_copy(update={
             "ADMIN_USERNAME": "boss", "ADMIN_PASSWORD": password,
-            "ADMIN_TOTP_SECRET": "JBSWY3DPEHPK3PXP"})
+            "ADMIN_EMAIL": "boss@example.org"})
         self.enterContext(patch.object(auth, "SessionLocal", self.session))
         self.enterContext(patch.object(auth, "Settings", return_value=config))
         self.enterContext(patch.object(auth, "get_settings", return_value=config))
@@ -252,8 +252,16 @@ class EditorialTests(TestCase):
             self.assertEqual(result.status_code, 200)
             return {"Authorization": "Bearer " + result.json()["token"]}
 
-        self.assertEqual(login("boss", password).json(), {"status": "totp_required"})
-        owner_code = admin_ops._generate_totp_code(config.ADMIN_TOTP_SECRET)
+        mail = self.enterContext(patch.object(auth, "_send_otp_email"))
+        def issue(user, address):
+            response = login(user, password)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"status":"otp_required","masked_email":auth._mask_email(address)})
+            self.assertNotIn(address, response.text)
+            self.assertEqual(mail.call_args.args[0], address)
+            return mail.call_args.args[1]
+        owner_code = issue("boss", "boss@example.org")
+        self.assertEqual(login("boss", password).status_code, 429)
         self.client.headers.update(headers(login("boss", password, owner_code)))
         self.assertEqual(login("boss", password, owner_code).status_code, 401)
         users = self.root + "users"
@@ -264,11 +272,7 @@ class EditorialTests(TestCase):
         self.assertEqual(response.status_code, 200)
         member = users + "/" + str(response.json()["user"]["id"])
         self.assertEqual(self.client.post(invite, json=dict(data, username="Author", email="x@example.org")).status_code, 409)
-        self.assertEqual(login("author", password).status_code, 403)
-        setup = self.client.post(member+"/totp/setup").json()
-        code = admin_ops._generate_totp_code(setup["secret"])
-        self.assertEqual(self.client.post(member+"/totp/verify", json={"code":code}).status_code, 200)
-        self.assertEqual(login("author", password).json(), {"status":"totp_required"})
+        code = issue("author", "member@example.org")
         self.assertEqual(login("author", password, "bad").status_code, 401)
         editor = headers(login("Author", password, code))
         self.assertEqual(self.client.get(self.url, headers=editor).status_code, 200)
@@ -281,7 +285,7 @@ class EditorialTests(TestCase):
         owner = self.client.get(users).json()["users"][0]
         self.assertTrue(owner["can_edit_email"])
         self.assertEqual(owner["email"], "new.owner@example.org")
-        self.assertEqual(login("boss", password).json(), {"status":"totp_required"})
+        issue("boss", "new.owner@example.org")
         self.assertEqual(self.client.get(self.root+"server-usage", headers=editor).status_code, 403)
         self.assertEqual(self.client.get(users, headers=editor).status_code, 403)
         self.assertEqual(self.client.get(self.root+"settings", headers=editor).status_code, 403)
@@ -291,11 +295,11 @@ class EditorialTests(TestCase):
         self.assertEqual(login("author", password).status_code, 401)
         now = int(time.time())
         with patch.object(auth.time, "time", return_value=now+30):
-            editor = headers(login("writer", password, admin_ops._generate_totp_code(setup["secret"])))
+            editor = headers(login("writer", password, issue("writer", "member@example.org")))
         self.assertEqual(self.client.patch(member+"/role", json={"role":"Viewer"}).status_code, 200)
         self.assertEqual(self.client.get(self.url, headers=editor).status_code, 401)
         with patch.object(auth.time, "time", return_value=now+60):
-            viewer = headers(login("writer", password, admin_ops._generate_totp_code(setup["secret"])))
+            viewer = headers(login("writer", password, issue("writer", "member@example.org")))
         self.assertEqual(self.client.get(self.url, headers=viewer).status_code, 200)
         self.assertEqual(self.client.put(self.root+"categories", json=[], headers=viewer).status_code, 403)
         self.assertNotIn(password, self.client.get(users).text)
@@ -594,14 +598,16 @@ class EditorialTests(TestCase):
             self.assertEqual(self.client.post("/api/v1/workflow/run", json={"mode": "oops"}).status_code, 422)
 
     def test_team(self):
+        config = admin_ops.get_settings().model_copy(update={"ADMIN_EMAIL":"owner@example.org", "ADMIN_USERNAME":"boss"})
+        self.enterContext(patch.object(admin_ops, "get_settings", return_value=config))
         url = self.root + "users"
         self.assertTrue(self.client.get(url).json()["users"])
         self.assertEqual(self.client.post(url + "/invite", json={"email":"test@example.org"}).status_code, 422)
         res = self.client.post(url + "/invite", json={"email":"test@example.org", "username":"testeditor"})
         record = url + "/" + str(res.json()["user"]["id"])
         self.assertEqual(self.client.patch(record+"/role", json={"role":"Viewer"}).status_code, 200)
-        setup = self.client.post(record + "/totp/setup").json()
-        self.assertNotIn("current_code_hint", setup)
-        code = admin_ops._generate_totp_code(setup["secret"])
-        self.assertEqual(self.client.post(record+"/totp/verify", json={"code":code}).status_code, 200)
+        self.assertEqual(self.client.post(record + "/totp/setup").status_code, 404)
+        self.assertEqual(self.client.get(url).json()["users"][-1]["username"], "testeditor")
+        self.assertEqual(self.client.patch(record+"/email",json={"email":"next@example.org"}).status_code, 200)
+        self.assertEqual(self.client.get(url).json()["users"][-1]["email"],"next@example.org")
         self.assertEqual(self.client.delete(record).status_code, 200)

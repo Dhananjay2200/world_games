@@ -86,6 +86,8 @@ SEARCH_BOTS = ("Googlebot", "Bingbot", "DuckDuckBot", "Applebot", "YandexBot")
 
 @app.middleware("http")
 async def block_crawlers(request: Request, call_next):
+    if request.url.path.lower().lstrip("/").split("/", 1)[0] == "admin":
+        return Response(status_code=404)
     if request.url.path != "/robots.txt":
         ua = request.headers.get("user-agent", "")
         name, kind = classify_crawler(ua)

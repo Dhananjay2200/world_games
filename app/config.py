@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     DEFAULT_QUALITY_THRESHOLD: float = 8.0
 
     # Admin Portal Authentication (Compulsory from .env)
-    ADMIN_TOTP_SECRET: str = ""
+    ADMIN_EMAIL: str = ""
     LECTO_API_KEY: str = ""
     LECTO_CHARACTER_LIMIT: int = Field(default=450000, ge=0)
     GOOGLE_TRANSLATE_API_KEY: str = ""

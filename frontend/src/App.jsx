@@ -33,7 +33,7 @@ import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
 
 function isAdminHost() {
   if (typeof window === 'undefined') return false;
-  return window.location.hostname.toLowerCase().startsWith('admin.');
+  return window.location.hostname.toLowerCase() === 'admin.worldgame.in';
 }
 
 function parseRoute(pathname) {
@@ -360,7 +360,7 @@ export default function App() {
   }, [language]);
   const { localize, message, retry } = useTranslations(language, route, articles, activeArticle);
 
-  // Admin Console Route (only on admin.* host)
+  // Admin Console Route (only on admin.worldgame.in)
   if (route.view === 'admin') {
     return (
       <Suspense fallback={<div className="min-h-screen bg-[#0B0E17] flex items-center justify-center"><BrandLoader label="Loading World Game Admin…" /></div>}>

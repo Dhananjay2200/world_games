@@ -18,7 +18,7 @@ INBOX = ROOT + "source-requests"
 
 
 def auth(role):
-    token = create_access_token({"sub": "desk", "role": role, "mfa": True})
+    token = create_access_token({"sub": "desk", "role": role, "mfa": True, "method": "email_otp"})
     return {"Authorization": "Bearer " + token}
 
 
@@ -30,7 +30,7 @@ class InboxTests(unittest.TestCase):
         patches = patch.multiple(ops, engine=engine, SessionLocal=session, _TABLES_READY=False, _PUBLIC_SR_BUCKETS={})
         patches.start()
         self.addCleanup(patches.stop)
-        self.client = TestClient(app)
+        self.client = TestClient(app, base_url="https://admin.worldgame.in")
         self.admin = auth("admin")
         with session() as db:
             PublisherService(db).save_and_publish_article(

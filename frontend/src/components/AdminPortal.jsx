@@ -44,6 +44,12 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   });
   const [username, setUsername] = useState('');
   const [verifyStep, setVerifyStep] = useState(false);
+  const [resendIn, setResendIn] = useState(0);
+  useEffect(() => {
+    if (!resendIn) return;
+    const timer = setTimeout(() => setResendIn(n => Math.max(0,n-1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
   const [maskedEmail, setMaskedEmail] = useState('');
   const [otpNotice, setOtpNotice] = useState('');
   const [signingIn, setSigningIn] = useState(false);
@@ -224,8 +230,9 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     setAuthError('');
     try {
       const res = await loginAdmin(username.trim(), password, code.trim());
-      if (res?.status === 'otp_required' || res?.status === 'totp_required') {
+      if (res?.status === 'otp_required') {
         setVerifyStep(true);
+        setResendIn(60);
         setMaskedEmail(res.masked_email || '');
         setOtpNotice('');
         setCode('');
@@ -318,7 +325,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
             />
             </fieldset> : <>
             <label htmlFor="login-code" className="block text-sm">
-              Enter the 6-digit OTP sent to <span className="font-semibold text-[#A3E635]">{maskedEmail || 'your email'}</span>.
+              Enter the 6-digit code within 10 minutes. We sent it to <span className="font-semibold text-[#A3E635]">{maskedEmail || 'your email'}</span>.
             </label>
             {otpNotice && (
               <p className="text-xs text-[#A3E635]">{otpNotice}</p>
@@ -332,7 +339,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                 onClick={() => { setVerifyStep(false); setMaskedEmail(''); setOtpNotice(''); setPassword(''); setCode(''); setAuthError(''); }}>Back to sign in</button>
               <button
                 type="button"
-                disabled={signingIn || lockSeconds > 0}
+                disabled={signingIn || lockSeconds > 0 || resendIn > 0}
                 className="text-xs text-[#A3E635] underline cursor-pointer disabled:opacity-50"
                 onClick={async () => {
                   setSigningIn(true);
@@ -340,6 +347,8 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                   setOtpNotice('');
                   try {
                     const r = await loginAdmin(username.trim(), password, '');
+                    setResendIn(60);
+                    setCode('');
                     if (r?.masked_email) setMaskedEmail(r.masked_email);
                     setOtpNotice(`New OTP sent to ${r?.masked_email || maskedEmail || 'your email'}.`);
                   } catch (err) {
@@ -350,7 +359,7 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
                   }
                 }}
               >
-                Resend OTP
+                {resendIn ? "Resend in " + resendIn + "s" : "Resend OTP"}
               </button>
             </div>
             </>}

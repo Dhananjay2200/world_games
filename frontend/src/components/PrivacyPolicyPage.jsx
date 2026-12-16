@@ -66,7 +66,7 @@ export default function PrivacyPolicyPage({ onBack }) {
               4. Local Preferences &amp; Administrative Sessions
             </h2>
             <p>
-              Display preferences such as light/dark theme and reading state are saved locally in your browser. Administrative routes (<code className="px-1.5 py-0.5 rounded bg-[var(--wg-input-bg)] text-[var(--wg-text)]">/admin</code>) require credential authentication and use short-lived JWT tokens restricted strictly to authorized World Game administrators.
+              Display preferences such as light/dark theme and reading state are saved locally in your browser. Administrative routes (<code className="px-1.5 py-0.5 rounded bg-[var(--wg-input-bg)] text-[var(--wg-text)]">admin.worldgame.in</code>) require credential authentication and use short-lived JWT tokens restricted strictly to authorized World Game administrators.
             </p>
           </section>
 

@@ -2,22 +2,17 @@
 Admin Operations API Routes (World Game):
   - Source Requests Inbox (inspect article + stored sources, send sources by email, reject with reason)
   - Platform Settings (General, Publishing, Hero, Languages, Integrations + SMTP test, Notifications, Ads)
-  - Editorial Users & Access Control (Invite, Roles, TOTP 2FA setup/verify, Login history)
+  - Editorial Users & Access Control (Invite, Roles, email OTP, Login history)
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import json
 import os
 import re
 import ssl
 from urllib.parse import unquote, urlsplit
-import secrets
 import smtplib
-import struct
 import time
 import uuid
 from email.message import EmailMessage
@@ -76,9 +71,6 @@ def _ensure_tables() -> None:
                 name VARCHAR(160) NOT NULL,
                 email VARCHAR(255) UNIQUE NOT NULL,
                 role VARCHAR(32) NOT NULL DEFAULT 'Editor',
-                totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-                totp_required BOOLEAN NOT NULL DEFAULT TRUE,
-                totp_secret VARCHAR(128) DEFAULT '',
                 status VARCHAR(32) NOT NULL DEFAULT 'active',
                 last_active_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -89,12 +81,6 @@ def _ensure_tables() -> None:
                 user_id INTEGER PRIMARY KEY REFERENCES admin_team_users(id) ON DELETE CASCADE,
                 username VARCHAR(64) NOT NULL UNIQUE,
                 revision VARCHAR(32) NOT NULL
-            )
-        """))
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS admin_used_totp (
-                identity_key VARCHAR(64) PRIMARY KEY,
-                last_step BIGINT NOT NULL
             )
         """))
         conn.execute(text(f"""
@@ -214,40 +200,33 @@ def _integration_status() -> List[Dict[str, Any]]:
     ]
 
 
-def _generate_totp_code(secret_b32: str, for_time: Optional[int] = None) -> str:
-    padded = secret_b32.upper() + "=" * ((8 - len(secret_b32) % 8) % 8)
-    key = base64.b32decode(padded, casefold=True)
-    counter = int((for_time or time.time()) // 30)
-    msg = struct.pack(">Q", counter)
-    digest = hmac.new(key, msg, hashlib.sha1).digest()
-    offset = digest[-1] & 0x0F
-    code_int = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
-    return str(code_int % 1_000_000).zfill(6)
-
-
-def _verify_totp_code(secret_b32: str, code: str) -> bool:
-    clean = (code or "").strip().replace(" ", "")
-    if not clean.isdigit() or len(clean) != 6 or not secret_b32:
-        return False
-    now = int(time.time())
-    return any(_generate_totp_code(secret_b32, now + drift) == clean for drift in (-30, 0, 30))
-
-
 def _seed_initial_users(db) -> None:
-    count = db.execute(text("SELECT COUNT(*) FROM admin_team_users")).scalar() or 0
-    if count == 0:
-        s = get_settings()
-        username = (s.ADMIN_USERNAME or "admin").strip()
-        owner_email = username if "@" in username else f"{username}@worldgame.in"
-        secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
-        db.execute(
-            text("""
-                INSERT INTO admin_team_users (name, email, role, totp_enabled, totp_required, totp_secret, status, last_active_at)
-                VALUES (:name, :email, 'Owner', FALSE, TRUE, :secret, 'active', CURRENT_TIMESTAMP)
-            """),
-            {"name": s.ADMIN_USERNAME or "Admin", "email": owner_email, "secret": secret},
-        )
-        db.commit()
+    cfg = get_settings()
+    username = cfg.ADMIN_USERNAME.strip().lower()
+    if not username:
+        return
+    configured = cfg.ADMIN_EMAIL.strip().lower() or (username if "@" in username else "")
+    owner = db.execute(text("SELECT id,email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1")).first()
+    if not owner:
+        if not configured:
+            return
+        db.execute(text("""
+            INSERT INTO admin_team_users (name,email,role,status)
+            VALUES (:username,:email,'Owner','active') ON CONFLICT(email) DO NOTHING
+        """), {"username": username, "email": configured})
+        owner = db.execute(text("SELECT id,email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1")).first()
+        if not owner:
+            raise HTTPException(409, "Owner email already in use.")
+    elif (configured and owner.email.lower() == f"{username}@worldgame.in" and owner.email.lower() != configured
+          and not db.execute(text("SELECT 1 FROM admin_team_logins WHERE user_id=:id"), {"id": owner.id}).first()):
+        db.execute(text("UPDATE admin_team_users SET email=:email WHERE id=:id"),
+                   {"id": owner.id, "email": configured})
+    db.execute(text("""
+        INSERT INTO admin_team_logins(user_id, username, revision) VALUES (:id,:username,:revision)
+        ON CONFLICT(user_id) DO UPDATE SET username=excluded.username, revision=excluded.revision
+        WHERE admin_team_logins.username <> excluded.username
+    """), {"id": owner.id, "username": username, "revision": uuid.uuid4().hex})
+    db.commit()
 
 
 class SourceRequestCreate(BaseModel):
@@ -828,12 +807,33 @@ class UpdateRolePayload(BaseModel):
     role: str
 
 
-class VerifyTotpPayload(BaseModel):
-    code: str
-
-
 class OwnerEmailPayload(BaseModel):
     email: str
+
+
+@router.patch("/users/{user_id:int}/email")
+def update_member_email(user_id: int, payload: OwnerEmailPayload, admin: dict = Depends(require_admin)):
+    if admin.get("role") != "admin":
+        raise HTTPException(403, "Owner access required.")
+    email = payload.email.strip().lower()
+    if len(email) > 255 or not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+[.][^@\s,;<>]+", email):
+        raise HTTPException(400, "Enter a valid email address.")
+    _ensure_tables()
+    with SessionLocal() as db:
+        if db.execute(text("SELECT id FROM admin_team_users WHERE lower(email)=:email AND id<>:id"),
+                      {"email": email, "id": user_id}).first():
+            raise HTTPException(409, "This email already belongs to another member.")
+        try:
+            changed = db.execute(text("""UPDATE admin_team_users SET email=:email WHERE id=:id
+                                       AND role IN ('Editor','Viewer')"""), {"email": email, "id": user_id})
+            if not changed.rowcount:
+                raise HTTPException(404, "Member not found.")
+            db.execute(text("UPDATE admin_team_logins SET revision=:revision WHERE user_id=:id"),
+                       {"revision": uuid.uuid4().hex, "id": user_id})
+            db.commit()
+        except IntegrityError:
+            raise HTTPException(409, "This email already belongs to another member.")
+    return {"email":email}
 
 
 @router.patch("/users/owner/email")
@@ -841,7 +841,7 @@ def update_owner_email(payload: OwnerEmailPayload, admin: dict = Depends(require
     if admin.get("role") != "admin":
         raise HTTPException(403, "Only the owner can change this address.")
     email = payload.email.strip().lower()
-    if len(email) > 255 or not re.fullmatch(r"[^@\s]+@[^@\s]+[.][^@\s]+", email):
+    if len(email) > 255 or not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+[.][^@\s,;<>]+", email):
         raise HTTPException(400, "Enter a valid email address.")
     _ensure_tables()
     with SessionLocal() as db:
@@ -868,7 +868,7 @@ def list_admin_users(_admin: str = Depends(require_admin)):
     try:
         _seed_initial_users(db)
         users = db.execute(text("""
-            SELECT u.id, u.name, u.email, u.role, u.totp_enabled, u.totp_required, u.status,
+            SELECT u.id, u.name, u.email, u.role, u.status,
                    u.last_active_at, u.created_at, l.username
             FROM admin_team_users u LEFT JOIN admin_team_logins l ON l.user_id=u.id ORDER BY u.id ASC
         """)).mappings().all()
@@ -877,8 +877,7 @@ def list_admin_users(_admin: str = Depends(require_admin)):
             FROM admin_login_history ORDER BY id DESC LIMIT 50
         """)).mappings().all()
         settings = get_settings()
-        owner_id = next((u["id"] for u in users if u["role"] == "Owner"), None)
-        members = [dict(u, can_edit_email=u["id"] == owner_id, login_ready=bool(u["username"] and u["email"] and settings.ADMIN_PASSWORD)) for u in users]
+        members = [dict(u, can_edit_email=True, login_ready=bool(u["username"] and u["email"] and u["status"] == "active" and settings.ADMIN_PASSWORD)) for u in users]
         return {"users": members, "login_history": [dict(h) for h in history]}
     finally:
         db.close()
@@ -888,14 +887,12 @@ def list_admin_users(_admin: str = Depends(require_admin)):
 def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: dict = Depends(require_admin)):
     _ensure_tables()
     email = payload.email.strip().lower()
-    if len(email) > 255 or not re.fullmatch(r"[^@\s]+@[^@\s]+[.][^@\s]+", email):
+    if len(email) > 255 or not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+[.][^@\s,;<>]+", email):
         raise HTTPException(status_code=400, detail="Valid email is required")
     if payload.role not in ("Editor", "Viewer"):
         raise HTTPException(400, "Choose Editor or Viewer.")
     role = payload.role
     name = payload.name.strip() or payload.username.strip()
-    totp_required = True
-    secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
     db = SessionLocal()
     try:
         _seed_initial_users(db)
@@ -903,11 +900,11 @@ def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: 
             raise HTTPException(status_code=409, detail="User already exists")
         row = db.execute(
             text("""
-                INSERT INTO admin_team_users (name, email, role, totp_enabled, totp_required, totp_secret, status)
-                VALUES (:name, :email, :role, TRUE, FALSE, :secret, 'active')
-                RETURNING id, name, email, role, totp_enabled, totp_required, status, last_active_at, created_at
+                INSERT INTO admin_team_users (name, email, role, status)
+                VALUES (:name, :email, :role, 'active')
+                RETURNING id, name, email, role, status, last_active_at, created_at
             """),
-            {"name": name, "email": email, "role": role, "treq": totp_required, "secret": secret},
+            {"name": name, "email": email, "role": role},
         ).mappings().first()
         username = _assign_username(db, row["id"], payload.username)
         db.execute(
@@ -929,67 +926,20 @@ def update_user_role(user_id: int, payload: UpdateRolePayload, _admin: str = Dep
     if payload.role not in ("Editor", "Viewer"):
         raise HTTPException(400, "Choose Editor or Viewer.")
     role = payload.role
-    totp_required = True
     db = SessionLocal()
     try:
         row = db.execute(
             text("""
-                UPDATE admin_team_users SET role = :role, totp_required = :treq
+                UPDATE admin_team_users SET role = :role
                 WHERE id = :id AND role != 'Owner'
-                RETURNING id, name, email, role, totp_enabled, totp_required, status, last_active_at
+                RETURNING id, name, email, role, status, last_active_at
             """),
-            {"id": user_id, "role": role, "treq": totp_required},
+            {"id": user_id, "role": role},
         ).mappings().first()
         if not row:
             raise HTTPException(status_code=404, detail="User not found")
         db.commit()
         return {"user": dict(row)}
-    finally:
-        db.close()
-
-
-@router.post("/users/{user_id}/totp/setup")
-def setup_user_totp(user_id: int, _admin: str = Depends(require_admin)):
-    _ensure_tables()
-    db = SessionLocal()
-    try:
-        row = db.execute(text("SELECT id, email, totp_secret, totp_enabled FROM admin_team_users WHERE id = :id AND role != 'Owner'"), {"id": user_id}).mappings().first()
-        if not row:
-            raise HTTPException(status_code=404, detail="User not found")
-        if row["totp_enabled"]:
-            raise HTTPException(409, "Authenticator already enrolled.")
-        secret = row["totp_secret"] or base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
-        db.execute(text("UPDATE admin_team_users SET totp_secret = :s WHERE id = :id"), {"id": user_id, "s": secret})
-        db.commit()
-        uri = f"otpauth://totp/WorldGame:{row['email']}?secret={secret}&issuer=WorldGame"
-        return {"secret": secret, "otpauth_url": uri}
-    finally:
-        db.close()
-
-
-@router.post("/users/{user_id}/totp/verify")
-def verify_user_totp(user_id: int, payload: VerifyTotpPayload, _admin: str = Depends(require_admin)):
-    _ensure_tables()
-    db = SessionLocal()
-    try:
-        row = db.execute(text("SELECT id, email, role, totp_secret FROM admin_team_users WHERE id = :id AND role != 'Owner' AND totp_enabled = FALSE"), {"id": user_id}).mappings().first()
-        if not row:
-            raise HTTPException(status_code=404, detail="User not found")
-        if not _verify_totp_code(row["totp_secret"], payload.code):
-            raise HTTPException(status_code=400, detail="Invalid 6-digit TOTP code")
-        db.execute(
-            text("UPDATE admin_team_users SET totp_enabled = TRUE, status = 'active', last_active_at = CURRENT_TIMESTAMP WHERE id = :id"),
-            {"id": user_id},
-        )
-        db.execute(
-            text("""
-                INSERT INTO admin_login_history (user_email, role, ip_address, user_agent, method, success)
-                VALUES (:email, :role, '127.0.0.1', 'TOTP Verification', 'totp', TRUE)
-            """),
-            {"email": row["email"], "role": row["role"]},
-        )
-        db.commit()
-        return {"totp_enabled": True}
     finally:
         db.close()
 

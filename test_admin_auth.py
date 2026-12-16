@@ -1,63 +1,55 @@
-"""
-Test script for Admin Authentication and Session Lifecycle.
-Verifies login, token signing, whitespace trimming, and unauthorized access rejection.
-"""
-
+"""Admin hostname and email challenge checks. No external SMTP or production database."""
+import unittest
+from unittest.mock import patch
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 from app.main import app
-from app.config import get_settings
+from app.api.routes import auth
 
 
-def test_auth_lifecycle():
-    settings = get_settings()
-    print("=" * 65)
-    print(" WorldGames AI - Admin Authentication Diagnostic")
-    print("=" * 65)
-    
-    with TestClient(app) as client:
-        # 1. Correct credentials
-        print(f"[*] Testing valid login ({settings.ADMIN_USERNAME} / {settings.ADMIN_PASSWORD})...")
-        res = client.post("/api/v1/auth/login", json={
-            "username": settings.ADMIN_USERNAME,
-            "password": settings.ADMIN_PASSWORD,
-        })
-        print(f"    Status: {res.status_code}")
-        assert res.status_code == 200
-        data = res.json()
-        assert "access_token" in data and "token" in data
-        token = data["access_token"]
-        print(f"    [+] Login succeeded. Token received: {token[:25]}...")
+class AdminEmailTests(unittest.TestCase):
+    def setUp(self):
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        self.db = self.enterContext(Session(engine))
+        self.mail = self.enterContext(patch.object(auth, "_send_otp_email"))
 
-        # 2. Whitespace trimming test
-        print("[*] Testing login with accidental whitespace ('  admin  ')...")
-        res_ws = client.post("/api/v1/auth/login", json={
-            "username": f"  {settings.ADMIN_USERNAME}  ",
-            "password": f"  {settings.ADMIN_PASSWORD}  ",
-        })
-        print(f"    Status: {res_ws.status_code}")
-        assert res_ws.status_code == 200
-        print("    [+] Whitespace trimming verified.")
+    def issue(self):
+        auth._create_and_send_otp(self.db, "identity", "recipient@example.org", "editor")
+        return self.mail.call_args.args[1]
 
-        # 3. Invalid password test
-        print("[*] Testing invalid credentials rejection...")
-        res_bad = client.post("/api/v1/auth/login", json={
-            "username": "admin",
-            "password": "wrong_password_999",
-        })
-        print(f"    Status: {res_bad.status_code} | Error: {res_bad.json().get('detail')}")
-        assert res_bad.status_code == 401
-        print("    [+] Unauthorized rejection verified.")
+    def test_hosts(self):
+        for host in ("worldgame.in","www.worldgame.in","admin.example.org"):
+            client = TestClient(app, base_url="https://" + host)
+            for path in ("/admin","/admin/","/admin/users"):
+                self.assertEqual(client.get(path,follow_redirects=False).status_code,404)
+            response = client.post("/api/v1/auth/login",json={"username":"test","password":"unused"})
+            self.assertEqual(response.status_code,404)
+            self.assertEqual(client.get("/api/v1/auth/lockout-status").status_code,404)
+        self.mail.assert_not_called()
 
-        # 4. Token verification endpoint
-        print("[*] Testing token verification endpoint (/api/v1/auth/verify)...")
-        res_verify = client.get("/api/v1/auth/verify", headers={"Authorization": f"Bearer {token}"})
-        print(f"    Status: {res_verify.status_code} | Payload: {res_verify.json()}")
-        assert res_verify.status_code == 200
-        print("    [+] Token successfully authenticated and validated.")
+    def test_mask(self):
+        self.assertEqual(auth._mask_email("alexander@example.org"),"al***er@example.org")
+        self.assertNotIn("ab@",auth._mask_email("ab@example.org"))
 
-    print("\n[+] All Admin Authentication tests passed successfully!")
-    print("=" * 65)
+    def test_expiry_and_throttle(self):
+        code = self.issue()
+        with self.assertRaises(HTTPException) as rejected:
+            self.issue()
+        self.assertEqual(rejected.exception.status_code,429)
+        self.assertEqual(self.mail.call_count,1)
+        self.db.execute(text("UPDATE admin_login_otps SET expires_at=0"))
+        self.assertFalse(auth._verify_email_otp(self.db, "identity", code))
 
-
-if __name__ == "__main__":
-    test_auth_lifecycle()
+    def test_delivery_failure_and_retry(self):
+        self.mail.side_effect = OSError()
+        with self.assertRaises(OSError):
+            self.issue()
+        self.assertEqual(self.db.scalar(text("SELECT count(*) FROM admin_login_otps")),0)
+        self.mail.side_effect = None
+        code = self.issue()
+        for _ in range(5):
+            self.assertFalse(auth._verify_email_otp(self.db,"identity","000000" if code!="000000" else "111111"))
+        self.assertFalse(auth._verify_email_otp(self.db,"identity",code))

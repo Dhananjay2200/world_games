@@ -3,6 +3,8 @@ Admin Authentication Route using JWT + 3-attempt / 2-minute brute-force lockout.
 """
 
 import hashlib
+import hmac
+import re
 import json
 import secrets
 import threading
@@ -157,10 +159,11 @@ def _mask_email(email: str) -> str:
 
 
 def _ensure_admin_host(request: Request) -> None:
-    """Block admin API access when called from the public worldgame.in host."""
-    host = (request.headers.get("host") or "").split(":")[0].strip().lower()
-    if host in {"worldgame.in", "www.worldgame.in"}:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    if request.headers.get("host", "").lower() not in ("admin.worldgame.in", "admin.worldgame.in:443"):
+        raise HTTPException(404, "Not found")
+    origin = request.headers.get("origin")
+    if origin and origin != "https://admin.worldgame.in":
+        raise HTTPException(403, "Invalid admin origin.")
 
 
 def _ensure_otp_table(db) -> None:
@@ -189,47 +192,55 @@ def _send_otp_email(to_email: str, otp: str, username: str) -> None:
             f"Your 6-digit World Game Admin verification code is: {otp}\n\n"
             "This code expires in 10 minutes. If you did not request this login, please ignore this email.\n"
         )
-        server.send_message(msg)
+        if server.send_message(msg):
+            raise RuntimeError("OTP delivery refused")
     finally:
-        server.quit()
+        server.close()
+
+
+def _otp_digest(identity_key, code):
+    return hmac.new(get_settings().JWT_SECRET_KEY.encode(),
+                    f"login:{identity_key}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
 def _create_and_send_otp(db, identity_key: str, to_email: str, username: str) -> None:
     _ensure_otp_table(db)
     otp = f"{secrets.randbelow(1_000_000):06d}"
-    code_hash = hashlib.sha256(otp.encode("utf-8")).hexdigest()
-    expires_at = int(time.time()) + 600
-    db.execute(text("""
+    now = int(time.time())
+    digest = _otp_digest(identity_key, otp)
+    saved = db.execute(text("""
         INSERT INTO admin_login_otps (identity_key, code_hash, expires_at, attempts)
         VALUES (:k, :h, :exp, 0)
         ON CONFLICT (identity_key) DO UPDATE
         SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0
-    """), {"k": identity_key, "h": code_hash, "exp": expires_at})
+        WHERE admin_login_otps.expires_at <= :cutoff
+    """), {"k": identity_key, "h": digest, "exp": now+600, "cutoff": now+540})
+    if saved.rowcount != 1:
+        raise HTTPException(429, "Wait a minute before requesting another code.", headers={"Retry-After": "60"})
     db.commit()
-    _send_otp_email(to_email, otp, username)
+    try:
+        _send_otp_email(to_email, otp, username)
+    except Exception:
+        db.execute(text("DELETE FROM admin_login_otps WHERE identity_key=:k AND code_hash=:h"),
+                   {"k": identity_key, "h": digest})
+        db.commit()
+        raise
 
 
 def _verify_email_otp(db, identity_key: str, code: str) -> bool:
-    clean = (code or "").strip()
-    if len(clean) != 6 or not clean.isascii() or not clean.isdigit():
+    if not re.fullmatch("[0-9]{6}", code):
         return False
     _ensure_otp_table(db)
-    row = db.execute(text("""
-        SELECT code_hash, expires_at, attempts FROM admin_login_otps WHERE identity_key = :k
-    """), {"k": identity_key}).mappings().first()
-    if not row:
-        return False
-    now = int(time.time())
-    if int(row["expires_at"]) < now or int(row["attempts"]) >= 5:
-        db.execute(text("DELETE FROM admin_login_otps WHERE identity_key = :k"), {"k": identity_key})
-        db.commit()
-        return False
-    candidate_hash = hashlib.sha256(clean.encode("utf-8")).hexdigest()
-    if secrets.compare_digest(candidate_hash, row["code_hash"]):
-        db.execute(text("DELETE FROM admin_login_otps WHERE identity_key = :k"), {"k": identity_key})
-        db.commit()
+    params = {"k": identity_key, "now": int(time.time()), "h": _otp_digest(identity_key, code)}
+    # Consume in the same transaction as the login audit. Concurrent attempts cannot both succeed.
+    consumed = db.execute(text("""
+        DELETE FROM admin_login_otps WHERE identity_key=:k AND code_hash=:h
+        AND expires_at > :now AND attempts < 5
+    """), params)
+    if consumed.rowcount == 1:
         return True
-    db.execute(text("UPDATE admin_login_otps SET attempts = attempts + 1 WHERE identity_key = :k"), {"k": identity_key})
+    db.execute(text("""UPDATE admin_login_otps SET attempts=attempts+1
+        WHERE identity_key=:k AND expires_at > :now AND attempts < 5"""), params)
     db.commit()
     return False
 
@@ -253,7 +264,9 @@ def require_admin(request: Request, token: str = Depends(oauth2_scheme)):
     settings = get_settings()
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-        if payload.get("role") in ("admin", "team") and payload.get("mfa") is not True:
+        if payload.get("role") not in ("admin", "team"):
+            raise HTTPException(403, "Admin access required.")
+        if payload.get("mfa") is not True or payload.get("method") != "email_otp":
             raise HTTPException(401, "Sign in with your email OTP.")
         if payload.get("role") == "team" and payload.get("sub"):
             from app.api.routes.admin_ops import _ensure_tables
@@ -282,6 +295,7 @@ def require_admin(request: Request, token: str = Depends(oauth2_scheme)):
 def get_lockout_status(request: Request):
     """Returns remaining lockout seconds for the requesting client IP."""
     client_ip = _get_client_ip(request)
+    _ensure_admin_host(request)
     remaining = _check_ip_lockout(client_ip)
     return {
         "locked": remaining > 0,
@@ -331,25 +345,29 @@ def login(req: LoginRequest, request: Request):
                     if member
                     else (
                         db.execute(text("SELECT email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1")).scalar()
-                        or settings.SMTP_USERNAME
                         or ""
                     )
                 ).strip()
-                if not login_email or "@" not in login_email:
+                if owner and not settings.ADMIN_EMAIL.strip() and login_email.lower() == expected_user.lower() + "@worldgame.in":
+                    raise HTTPException(503, "Confirm the owner mailbox with ADMIN_EMAIL on the server.")
+                if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+[.][^@\s,;<>]+", login_email):
                     raise HTTPException(403, "Account email is not configured. Contact the owner.")
-                identity_key = hashlib.sha256(f"{'owner' if owner else username.lower()}:{login_email.lower()}".encode()).hexdigest()
+                identity = "owner:" + expected_user.lower() if owner else f"member:{member['id']}:{member['revision']}"
+                identity_key = hashlib.sha256(f"{identity}:{login_email.lower()}".encode()).hexdigest()
                 if not req.code:
                     try:
                         _create_and_send_otp(db, identity_key, login_email, expected_user if owner else username.lower())
-                    except Exception as exc:
-                        logger.error(f"Failed to send login OTP email to {login_email}: {exc}")
+                    except HTTPException:
+                        raise
+                    except Exception:
+                        logger.error("Admin OTP delivery failed")
                         raise HTTPException(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Could not send verification OTP email. Check SMTP settings.",
                         )
                     return OtpStep(masked_email=_mask_email(login_email))
                 if _verify_email_otp(db, identity_key, req.code.strip()):
-                    claims = {"sub": expected_user if owner else username.lower(), "mfa": True,
+                    claims = {"sub": expected_user if owner else username.lower(), "mfa": True, "method": "email_otp",
                               "role": "admin" if owner else "team",
                               "access_role": "Owner" if owner else member["role"]}
                     if member:

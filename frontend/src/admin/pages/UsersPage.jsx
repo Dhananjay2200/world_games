@@ -6,7 +6,7 @@ export default function UsersPage({ token = '' }) {
   const [users, setUsers] = useState([]);
   const [history, setHistory] = useState([]);
   const [email, setEmail] = useState('');
-  const [ownerEmail, setOwnerEmail] = useState(null);
+  const [editingEmail, setEditingEmail] = useState(null);
   const [savingEmail, setSavingEmail] = useState(false);
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
@@ -42,15 +42,15 @@ export default function UsersPage({ token = '' }) {
     loadUsers();
   }, [loadUsers]);
 
-  const saveOwnerEmail = async event => {
+  const saveEditingEmail = async event => {
     event.preventDefault();
     setSavingEmail(true);
-    const res = await checkedFetch(apiUrl('/api/v1/admin-ops/users/owner/email'), {
-      method: 'PATCH', headers, body: JSON.stringify({ email: ownerEmail.trim() }),
+    const res = await checkedFetch(apiUrl('/api/v1/admin-ops/users/' + editingEmail.target + '/email'), {
+      method: 'PATCH', headers, body: JSON.stringify({ email: editingEmail.value.trim() }),
     });
     if (res.ok) {
-      setOwnerEmail(null);
-      setToast('Owner email saved.');
+      setEditingEmail(null);
+      setToast('Login email saved.');
       await loadUsers();
     }
     setSavingEmail(false);
@@ -154,15 +154,15 @@ export default function UsersPage({ token = '' }) {
                         {u.username && <span className={u.login_ready ? 'text-green-500' : 'text-amber-500'}>{u.login_ready ? 'Login enabled' : 'Setup required'}</span>}
                       </>}
                       <p className="text-[11px] text-[var(--wg-muted)]">{u.email}</p>
-                      {u.can_edit_email && (ownerEmail === null ? (
-                        <button type="button" onClick={() => setOwnerEmail(u.email)} className="mt-2 underline">Edit email</button>
+                      {u.can_edit_email && (editingEmail?.id !== u.id ? (
+                        <button type="button" onClick={() => setEditingEmail({id:u.id, target:u.role === 'Owner' ? 'owner' : u.id, value:u.email})} className="mt-2 underline">Edit email</button>
                       ) : (
-                        <form onSubmit={saveOwnerEmail} className="mt-2 space-y-2 min-w-52">
-                          <input type="email" aria-label="Owner email" autoFocus required maxLength={255}
-                            value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)}
+                        <form onSubmit={saveEditingEmail} className="mt-2 space-y-2 min-w-52">
+                          <input type="email" aria-label="Login email" autoFocus required maxLength={255}
+                            value={editingEmail.value} onChange={e => setEditingEmail({...editingEmail, value:e.target.value})}
                             className="w-full rounded-lg border border-[var(--wg-border)] bg-[var(--wg-input-bg)] p-2" />
                           <button disabled={savingEmail} className="rounded-lg bg-[#7C3AED] px-3 py-2 text-white">Save email</button>
-                          <button type="button" disabled={savingEmail} onClick={() => setOwnerEmail(null)} className="ml-3">Cancel</button>
+                          <button type="button" disabled={savingEmail} onClick={() => setEditingEmail(null)} className="ml-3">Cancel</button>
                         </form>
                       ))}
                     </td>
