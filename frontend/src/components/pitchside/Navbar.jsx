@@ -338,39 +338,12 @@ export default function Navbar({
               />
             )}
 
-            {/* Search (Desktop inline, Mobile opens under header) */}
-            {searchOpen ? (
-              <form onSubmit={handleSubmit} className="hidden md:flex items-center gap-1.5">
-                <label htmlFor="wg-search" className="sr-only">
-                  Search games, playbooks, or news
-                </label>
-                <input
-                  id="wg-search"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={labels.search}
-                  autoFocus
-                  className="min-h-[44px] w-40 sm:w-48 px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchOpen(false);
-                    setSearchQuery('');
-                  }}
-                  aria-label="Close search"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </form>
-            ) : null}
+            {/* Search Toggle */}
             <button
               type="button"
               onClick={() => setSearchOpen((prev) => !prev)}
               aria-label={searchOpen ? 'Close search' : 'Open search'}
-              className={`${searchOpen ? 'md:hidden' : ''} min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full md:rounded-[12px] md:border md:border-[var(--wg-border)] md:bg-[var(--wg-surface)] text-[var(--wg-muted)] hover:text-[var(--wg-text)] transition-colors cursor-pointer`}
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full md:rounded-[12px] md:border md:border-[var(--wg-border)] md:bg-[var(--wg-surface)] text-[var(--wg-muted)] hover:text-[var(--wg-text)] transition-colors cursor-pointer"
             >
               {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
             </button>
@@ -456,14 +429,14 @@ export default function Navbar({
             )}
           </div>
 
-          {/* Mobile Search Bar directly under header */}
+          {/* Compact Search Bar directly under navbar */}
           {searchOpen && (
-            <form onSubmit={handleSubmit} className="w-full flex md:hidden items-center gap-2 pb-1">
-              <label htmlFor="wg-search-mobile" className="sr-only">
+            <form onSubmit={handleSubmit} className="w-full md:max-w-md md:ml-auto flex items-center gap-2 pb-1">
+              <label htmlFor="wg-search-bar" className="sr-only">
                 Search games, playbooks, or news
               </label>
               <input
-                id="wg-search-mobile"
+                id="wg-search-bar"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -475,7 +448,7 @@ export default function Navbar({
                 }}
                 placeholder={labels.search}
                 autoFocus
-                className="flex-1 min-w-0 min-h-[42px] px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none focus:border-[#7C3AED]"
+                className="flex-1 min-w-0 min-h-[40px] px-3 rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-sm text-[var(--wg-text)] placeholder:text-[var(--wg-muted)] focus:outline-none focus:border-[#7C3AED]"
               />
               <button
                 type="button"
@@ -483,8 +456,8 @@ export default function Navbar({
                   setSearchOpen(false);
                   setSearchQuery('');
                 }}
-                aria-label="Close mobile search"
-                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] cursor-pointer"
+                aria-label="Close search"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] text-[var(--wg-muted)] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
