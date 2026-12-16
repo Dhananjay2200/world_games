@@ -41,12 +41,19 @@ def get_chat_llm(
         timeout=selected_timeout,
         max_retries=2,
     )
-    primary = ChatOpenAI(model=selected_model, **options)
+    primary_extra = {"chat_template_kwargs": {"enable_thinking": False}} if selected_model == "nvidia/nemotron-3.5-lightning-30b-a3b" else {}
+    primary = ChatOpenAI(model=selected_model, extra_body=primary_extra, **options)
     fallback = settings.NVIDIA_FALLBACK_MODEL
     if model_name or settings.NVIDIA_BASE_URL.rstrip("/") != "https://integrate.api.nvidia.com/v1":
         return primary
 
     backups = []
+    if fallback and fallback != selected_model:
+        extra = {}
+        if fallback == "nvidia/nemotron-3.5-lightning-30b-a3b":
+            extra = {"chat_template_kwargs": {"enable_thinking": False}}
+        backups.append(ChatOpenAI(model=fallback, extra_body=extra, **options))
+
     if settings.GROQ_API_KEY.strip():
         groq = ChatOpenAI(
             model="openai/gpt-oss-120b",
@@ -66,12 +73,6 @@ def get_chat_llm(
             return reply
 
         backups.append(groq | RunnableLambda(validate_reply))
-
-    if fallback and fallback != selected_model:
-        extra = {}
-        if fallback == "nvidia/nemotron-3.5-lightning-30b-a3b":
-            extra = {"chat_template_kwargs": {"enable_thinking": False}}
-        backups.append(ChatOpenAI(model=fallback, extra_body=extra, **options))
 
     if not backups:
         return primary
