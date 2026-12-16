@@ -554,6 +554,40 @@ class ImageService:
                 status = getattr(getattr(exc, "response", None), "status_code", None)
                 logger.warning("Workers AI generation failed: %s", status or type(exc).__name__)
 
+        if raw_bytes is None:
+            nvidia_key = (settings.NVIDIA_API_KEY or "").strip()
+            image_model = (getattr(settings, "NVIDIA_IMAGE_MODEL", "") or "black-forest-labs/flux-3-image-klein").strip()
+            if nvidia_key and nvidia_key != "nvapi-placeholder" and image_model:
+                nv_prompt = (
+                    f"Editorial digital illustration of {plain(headline or topic_name or category or 'esports gaming')[:160]}, "
+                    "modern gaming art with purple and green lights, no text"
+                )
+                nv_fallback = (
+                    f"Editorial digital illustration of a {plain(category or topic_name or 'esports gaming')} arena "
+                    "with purple and green lights, modern gaming art, no text"
+                )
+                for attempt_prompt in (nv_prompt, nv_fallback):
+                    try:
+                        resp = await client.post(
+                            f"https://ai.api.nvidia.com/v1/genai/{image_model}",
+                            headers={"Authorization": f"Bearer {nvidia_key}", "Accept": "application/json"},
+                            json={"prompt": attempt_prompt, "width": 1024, "height": 576},
+                            timeout=30,
+                        )
+                        resp.raise_for_status()
+                        data = resp.json()
+                        b64 = (
+                            ((data.get("artifacts") or [{}])[0]).get("base64")
+                            or ((data.get("data") or [{}])[0]).get("b64_json")
+                        )
+                        if b64:
+                            raw_bytes = base64.b64decode(b64)
+                            provider_label = "NVIDIA NIM"
+                            break
+                    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+                        logger.warning("NVIDIA NIM backup AI image generation failed: %s", type(exc).__name__)
+                        break
+
         if raw_bytes is None and (settings.AWS_L4_IMAGE_ENDPOINT or "").strip():
             try:
                 resp = await client.post(
