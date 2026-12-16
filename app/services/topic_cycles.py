@@ -208,7 +208,7 @@ def child_stats(db, row, start, target, done):
     return children, chosen
 
 
-def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]:
+def get_topic_cycle_stats(db: Session, daily_limit: int = 200, skip_topics=()) -> Dict[str, Any]:
     limit = max(1, int(daily_limit or 200))
     start = _ist_today_start_utc()
     day = (start + timedelta(hours=5, minutes=30)).date()
@@ -248,8 +248,12 @@ def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]
     cursor = db.query(SystemSetting).filter_by(key="cycle_last_attempt").first()
     last = next((t["order"] for t in topics if cursor and
                  cursor.value == f"{day}/{t['key']}"), 0)
+    skip_set = {s.casefold() for s in (skip_topics or ())}
+    avail_pending = [t for t in pending if t["name"].casefold() not in skip_set]
+    target_level = min((t["written_today"] for t in avail_pending), default=completed)
     candidate = next((t for t in topics[last:] + topics[:last]
-                      if t["remaining_today"] and t["written_today"] == completed), None)
+                      if t["remaining_today"] and t["name"].casefold() not in skip_set
+                      and t["written_today"] == target_level), None)
     if count >= limit:
         candidate = None
     for t in topics:
@@ -262,8 +266,8 @@ def get_topic_cycle_stats(db: Session, daily_limit: int = 200) -> Dict[str, Any]
                 next_topic=candidate["name"] if candidate else None)
 
 
-def pick_next_round_robin_topic(db: Session, daily_limit: int = 200):
-    stats = get_topic_cycle_stats(db, daily_limit)
+def pick_next_round_robin_topic(db: Session, daily_limit: int = 200, skip_topics=()):
+    stats = get_topic_cycle_stats(db, daily_limit, skip_topics=skip_topics)
     topic = next((t for t in stats["topics"] if t["is_next"]), None)
     if topic:
         cursor = db.query(SystemSetting).filter_by(key="cycle_last_attempt").first()

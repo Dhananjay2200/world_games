@@ -5,6 +5,7 @@ tracking daily quotas, 24-hour reset windows, and interval triggers.
 """
 
 import asyncio
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 from app.database.session import SessionLocal
@@ -202,14 +203,19 @@ class SchedulerService:
         if not await SchedulerService._sleep_checking_db(12):
             return
 
+        # Cooldown topics that temporarily have no fresh news stories so other topics aren't blocked.
+        topic_cooldowns: dict[str, float] = {}
+
         while not _stop_event.is_set():
             try:
+                now_mono = time.monotonic()
+                skip_topics = {name for name, until in topic_cooldowns.items() if until > now_mono}
                 with SessionLocal() as db:
                     from app.services.topic_cycles import pick_next_round_robin_topic
                     state = db.query(AutomationState).first()
                     if not state or not state.is_running:
                         break
-                    topic = pick_next_round_robin_topic(db, state.daily_limit)
+                    topic = pick_next_round_robin_topic(db, state.daily_limit, skip_topics=skip_topics)
                     if not topic:
                         state.next_run_at = None
                         db.commit()
@@ -225,7 +231,8 @@ class SchedulerService:
                         candidate = await SchedulerService._pick_auto_news_candidate(
                             db, topic_category=topic["name"], subcategory=topic.get("subcategory"))
                 if candidate is None:
-                    logger.warning(f"No fresh story for {topic['name']}. Moving to next topic immediately.")
+                    topic_cooldowns[topic["name"]] = time.monotonic() + 900
+                    logger.warning(f"No fresh story for {topic['name']}. Cooling down 15m and moving to next topic.")
                     with SessionLocal() as db_upd:
                         st = db_upd.query(AutomationState).first()
                         if st and st.is_running:
