@@ -5,6 +5,8 @@ export default function MediaPage({ duplicatesOnly = false, onReplace }) {
   const [working, setWorking] = useState(null);
   const [notice, setNotice] = useState('');
   const [visible, setVisible] = useState(12);
+  const [gridLimit, setGridLimit] = useState(24);
+  const [search, setSearch] = useState('');
   const [filter, setFilter] = useState(duplicatesOnly);
   const [reload, setReload] = useState(0);
   const [report, setReport] = useState(null);
@@ -32,17 +34,31 @@ export default function MediaPage({ duplicatesOnly = false, onReplace }) {
     return () => controller.abort();
   }, [reload]);
 
-  const items = report?.items.filter(item => !filter || item.ids.length > 1) || [];
+  const q = search.trim().toLowerCase();
+  const items = (report?.items || [])
+    .filter(item => (!filter || item.ids.length > 1) && (!q || `${item.title} ${item.license || ''} ${item.ids.map(id => `wg-${id}`).join(' ')}`.toLowerCase().includes(q)))
+    .slice()
+    .sort((a, b) => {
+      if (filter && b.ids.length !== a.ids.length) return b.ids.length - a.ids.length;
+      return Math.max(...b.ids) - Math.max(...a.ids);
+    });
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-display text-lg font-bold">Published images</h2>
-        <div className="flex items-center gap-4 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
+          <input
+            type="search"
+            value={search}
+            onChange={e => { setSearch(e.target.value); setGridLimit(24); }}
+            placeholder="Search title, WG-id, licence..."
+            className="h-9 rounded-lg border border-[var(--wg-border)] bg-[var(--wg-input-bg)] px-3 text-xs font-normal"
+          />
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={filter} onChange={e => setFilter(e.target.checked)} />
+            <input type="checkbox" checked={filter} onChange={e => { setFilter(e.target.checked); setGridLimit(24); }} />
             Reused only
           </label>
-          <button className="rounded-lg border border-[var(--wg-border)] px-3 py-2" onClick={() => setReload(n => n + 1)}>Refresh</button>
+          <button className="rounded-lg border border-[var(--wg-border)] px-3 py-2 cursor-pointer" onClick={() => setReload(n => n + 1)}>Refresh</button>
         </div>
       </div>
       {!report ? <p role="status">{error ? 'Unable to load image usage.' : 'Checking published images...'}</p> : <>
@@ -92,22 +108,35 @@ export default function MediaPage({ duplicatesOnly = false, onReplace }) {
         ))}
         {!items.length && <p className="text-sm">{filter ? 'No reused images found.' : 'No published images.'}</p>}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {items.map(m => (
-            <article key={m.ids[0]} className="wg-surface overflow-hidden">
-              <img src={m.url} alt={m.title} loading="lazy" className="aspect-video w-full object-cover" />
-              <div className="p-3 space-y-2 text-xs">
-                <strong className={m.ids.length > 1 ? 'text-amber-500' : ''}>{m.ids.length} {m.ids.length === 1 ? 'article' : 'articles'}</strong>
-                <p className="line-clamp-2">{m.title}</p>
-                <p className="text-[var(--wg-muted)] break-words">{m.license || 'License unavailable'}</p>
-                <details>
-                  <summary className="cursor-pointer">Attribution and article IDs</summary>
-                  <p className="break-all mt-2">{m.credit || 'Attribution unavailable'}</p>
-                  <p className="mt-2">{m.ids.join(', ')}</p>
-                </details>
-              </div>
-            </article>
-          ))}
+          {items.slice(0, gridLimit).map(m => {
+            const latestId = Math.max(...m.ids);
+            return (
+              <article key={`${latestId}-${m.url}`} className="wg-surface overflow-hidden">
+                <img src={m.url} alt={m.title} loading="lazy" className="aspect-video w-full object-cover" />
+                <div className="p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className={m.ids.length > 1 ? 'text-amber-500' : ''}>{m.ids.length} {m.ids.length === 1 ? 'article' : 'articles'}</strong>
+                    <span className="text-[11px] font-mono text-[var(--wg-muted)]">WG-{latestId}</span>
+                  </div>
+                  <p className="line-clamp-2">{m.title}</p>
+                  <p className="text-[var(--wg-muted)] break-words">{m.license || 'License unavailable'}</p>
+                  <details>
+                    <summary className="cursor-pointer">Attribution and article IDs</summary>
+                    <p className="break-all mt-2">{m.credit || 'Attribution unavailable'}</p>
+                    <p className="mt-2">{m.ids.slice().sort((a, b) => b - a).join(', ')}</p>
+                  </details>
+                </div>
+              </article>
+            );
+          })}
         </div>
+        {gridLimit < items.length && (
+          <div className="flex justify-center pt-2">
+            <button type="button" onClick={() => setGridLimit(n => n + 24)} className="rounded-lg border border-[var(--wg-border)] px-4 py-2 text-xs font-semibold cursor-pointer hover:border-[#7C3AED]">
+              Show more ({items.length - gridLimit} remaining)
+            </button>
+          </div>
+        )}
       </>}
     </section>
   );
