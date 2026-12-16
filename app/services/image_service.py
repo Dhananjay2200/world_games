@@ -69,6 +69,15 @@ korea korean international country league finals final regional inaugural reveal
 open championship event team teams professional sport sports competition arena mobile
 online store steam console playstation pc xbox nintendo gaming launch announced set
 date day coming available free play artwork cover official photo games edition
+you your yours need needs want wants get gets getting make makes making take takes
+give gives can could should would may might must not but just more most very much
+many some any here there where when who whom whose which they them she him our ours
+out off over under into onto about around only also even still already being been
+were was did does doing done come comes goes going gone look looks see seen find
+found use used using work works time times way ways part parts full true real live
+back down next now then than well good great high low big small long short old
+early late soon before during while since until through between each every both
+few other another such same different
 """.split())
 _SUBJECTS = (
     "counter strike", "league of legends", "call of duty", "grand theft auto",
@@ -82,7 +91,8 @@ _SUBJECTS = (
 
 def normalized(value):
     text = re.sub(r"[\W_]+", " ", plain(value).casefold()).strip()
-    return re.sub(r"\bsoccer\b", "football", text)
+    text = re.sub(r"\bsoccer\b", "football", text)
+    return re.sub(r"\bgta\b", "grand theft auto", text)
 
 
 def subject_of(value):
@@ -113,11 +123,13 @@ def queries(topic, headline, category=None):
         yield specific[:120], "", 0
 
 
-def related(term, subject, title):
+def related(term, subject, title, *, require_gaming_context=False):
     """Match the article subject against provider metadata, never a generated caption."""
     if not title or (_OFFTOPIC_PHOTO_RE.search(title) and not _OFFTOPIC_PHOTO_RE.search(term)):
         return False
     text = " " + normalized(title) + " "
+    if require_gaming_context and not (set(text.split()) & _GAMING_CONTEXT_WORDS):
+        return False
     if subject:
         return " " + normalized(subject) + " " in text
     words = set(keywords(term))
@@ -431,8 +443,7 @@ class ImageService:
     async def _choose(self, client, topic, headline, used, category=None):
         global _openverse_retry_at
         tried = set()
-        providers = (self.steam_store, self.rawg, self.igdb, self.wikipedia_images, self.unsplash, self.pexels,
-                     self.commons, self.wordpress, self.openverse)
+        providers = (self.steam_store, self.rawg, self.igdb, self.wikipedia_images, self.unsplash, self.pexels)
         from app.services.topic_cycles import SPORTS
         sport = category in SPORTS or any(topic.casefold() == name.casefold()
                                            for group in SPORTS.values() for name in group)
@@ -444,8 +455,9 @@ class ImageService:
                 if openverse and time.monotonic() < _openverse_retry_at:
                     continue
                 try:
+                    require_gaming = (not sport) and provider in (self.unsplash, self.pexels)
                     async for image in provider(client, term, offset):
-                        if not related(term, subject, image["title"]):
+                        if not related(term, subject, image["title"], require_gaming_context=require_gaming):
                             continue
                         url = image.get("image_url")
                         if not url or len(url) > 1000 or url in tried:

@@ -179,6 +179,7 @@ class ImageTests(unittest.IsolatedAsyncioTestCase):
                 yield item
 
         service.steam_store = photos
+        service.rawg = service.igdb = empty
         service.wikipedia_images = service.unsplash = service.commons = empty
         service.wordpress = service.openverse = service.pexels = empty
         with patch("app.services.image_service.photo_hash", return_value="a"*32) as fetch, patch.object(
