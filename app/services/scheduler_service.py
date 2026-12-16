@@ -226,6 +226,11 @@ class SchedulerService:
                             db, topic_category=topic["name"], subcategory=topic.get("subcategory"))
                 if candidate is None:
                     logger.warning(f"No fresh story for {topic['name']}. Moving to next topic immediately.")
+                    with SessionLocal() as db_upd:
+                        st = db_upd.query(AutomationState).first()
+                        if st and st.is_running:
+                            st.next_run_at = datetime.utcnow() + timedelta(seconds=5)
+                            db_upd.commit()
                     if not await SchedulerService._sleep_checking_db(5):
                         break
                     continue
@@ -264,6 +269,16 @@ class SchedulerService:
 
             if _stop_event.is_set():
                 break
+
+            try:
+                with SessionLocal() as db_upd:
+                    st = db_upd.query(AutomationState).first()
+                    if st and st.is_running:
+                        interval_seconds = st.interval_seconds or interval_seconds
+                        st.next_run_at = datetime.utcnow() + timedelta(seconds=interval_seconds)
+                        db_upd.commit()
+            except Exception:
+                pass
 
             if not await SchedulerService._sleep_checking_db(interval_seconds):
                 break
