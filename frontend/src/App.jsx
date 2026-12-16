@@ -31,10 +31,18 @@ const ArticleDetail = lazy(() => import('./components/ArticleDetail'));
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import { ArticleDetailSkeleton, ApiErrorState } from './components/Skeletons';
 
+function isAdminHost() {
+  if (typeof window === 'undefined') return false;
+  return window.location.hostname.toLowerCase().startsWith('admin.');
+}
+
 function parseRoute(pathname) {
+  if (isAdminHost()) {
+    return { view: 'admin', slug: null };
+  }
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/admin' || clean.startsWith('/admin/')) {
-    return { view: 'admin', slug: null };
+    return { view: 'not-found', slug: null };
   }
   if (clean === '/catalog' || clean.startsWith('/catalog/')) {
     return { view: 'catalog', slug: null };
@@ -352,12 +360,38 @@ export default function App() {
   }, [language]);
   const { localize, message, retry } = useTranslations(language, route, articles, activeArticle);
 
-  // Admin Console Route
+  // Admin Console Route (only on admin.* host)
   if (route.view === 'admin') {
     return (
       <Suspense fallback={<div className="min-h-screen bg-[#0B0E17] flex items-center justify-center"><BrandLoader label="Loading World Game Admin…" /></div>}>
-        <AdminPortal stats={stats} onRefreshStats={loadStats} onBackToSite={() => navigate('/')} />
+        <AdminPortal
+          stats={stats}
+          onRefreshStats={loadStats}
+          onBackToSite={() => {
+            if (isAdminHost()) {
+              window.location.href = 'https://worldgame.in/';
+            } else {
+              navigate('/');
+            }
+          }}
+        />
       </Suspense>
+    );
+  }
+
+  if (route.view === 'not-found') {
+    return (
+      <div className="min-h-screen bg-[#0B0E17] text-[#E6E8F0] flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <h1 className="font-display text-3xl font-bold">404 — Page Not Found</h1>
+        <p className="text-sm text-[#8A91A8]">The page you requested does not exist on this domain.</p>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="px-5 py-2.5 rounded-[12px] bg-[#7C3AED] text-white text-sm font-semibold cursor-pointer"
+        >
+          Return to World Game
+        </button>
+      </div>
     );
   }
 

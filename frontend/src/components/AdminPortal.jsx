@@ -44,6 +44,8 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
   });
   const [username, setUsername] = useState('');
   const [verifyStep, setVerifyStep] = useState(false);
+  const [maskedEmail, setMaskedEmail] = useState('');
+  const [otpNotice, setOtpNotice] = useState('');
   const [signingIn, setSigningIn] = useState(false);
   const [code, setCode] = useState('');
   const [accessRole, setAccessRole] = useState(() => localStorage.getItem('worldgames_admin_role') || 'Owner');
@@ -222,8 +224,10 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
     setAuthError('');
     try {
       const res = await loginAdmin(username.trim(), password, code.trim());
-      if (res?.status === 'totp_required') {
+      if (res?.status === 'otp_required' || res?.status === 'totp_required') {
         setVerifyStep(true);
+        setMaskedEmail(res.masked_email || '');
+        setOtpNotice('');
         setCode('');
         return;
       }
@@ -313,13 +317,42 @@ export default function AdminPortal({ stats, onRefreshStats, onBackToSite }) {
               required
             />
             </fieldset> : <>
-            <label htmlFor="login-code" className="block text-sm">Enter the six-digit Google Authenticator code for {username}.</label>
+            <label htmlFor="login-code" className="block text-sm">
+              Enter the 6-digit OTP sent to <span className="font-semibold text-[#A3E635]">{maskedEmail || 'your email'}</span>.
+            </label>
+            {otpNotice && (
+              <p className="text-xs text-[#A3E635]">{otpNotice}</p>
+            )}
             <input id="login-code" autoFocus required pattern="[0-9]{6}" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-              placeholder="6-digit code" value={code}
+              placeholder="6-digit OTP" value={code}
               onChange={e => setCode(e.target.value)}
               className="h-11 w-full rounded-[12px] border border-[#E6E8F0]/15 bg-[#0B0E17] px-3.5 text-sm outline-none" />
-            <button type="button" disabled={signingIn} className="text-xs underline"
-              onClick={() => { setVerifyStep(false); setPassword(''); setCode(''); setAuthError(''); }}>Back to sign in</button>
+            <div className="flex items-center justify-between">
+              <button type="button" disabled={signingIn} className="text-xs underline cursor-pointer"
+                onClick={() => { setVerifyStep(false); setMaskedEmail(''); setOtpNotice(''); setPassword(''); setCode(''); setAuthError(''); }}>Back to sign in</button>
+              <button
+                type="button"
+                disabled={signingIn || lockSeconds > 0}
+                className="text-xs text-[#A3E635] underline cursor-pointer disabled:opacity-50"
+                onClick={async () => {
+                  setSigningIn(true);
+                  setAuthError('');
+                  setOtpNotice('');
+                  try {
+                    const r = await loginAdmin(username.trim(), password, '');
+                    if (r?.masked_email) setMaskedEmail(r.masked_email);
+                    setOtpNotice(`New OTP sent to ${r?.masked_email || maskedEmail || 'your email'}.`);
+                  } catch (err) {
+                    if (err?.retryAfter > 0) setLockSeconds(err.retryAfter);
+                    setAuthError(err?.message || 'Could not resend OTP');
+                  } finally {
+                    setSigningIn(false);
+                  }
+                }}
+              >
+                Resend OTP
+              </button>
+            </div>
             </>}
             <button
               type="submit"

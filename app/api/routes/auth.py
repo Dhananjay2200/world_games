@@ -119,8 +119,9 @@ class LoginRequest(BaseModel):
     code: str = ""
 
 
-class AuthenticatorStep(BaseModel):
-    status: str = "totp_required"
+class OtpStep(BaseModel):
+    status: str = "otp_required"
+    masked_email: str = ""
 
 
 class TokenResponse(BaseModel):
@@ -140,26 +141,102 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def _consume_code(db, secret, code):
-    from app.api.routes.admin_ops import _generate_totp_code
-    if not secret or len(code) != 6 or not code.isascii() or not code.isdigit():
+def _mask_email(email: str) -> str:
+    """Mask email showing starting and ending characters (e.g. dh***na@gmail.com)."""
+    clean = (email or "").strip()
+    if "@" not in clean:
+        return "***"
+    local, domain = clean.split("@", 1)
+    if len(local) <= 2:
+        masked_local = (local[:1] or "*") + "***"
+    elif len(local) <= 4:
+        masked_local = local[:1] + "***" + local[-1:]
+    else:
+        masked_local = local[:2] + "***" + local[-2:]
+    return f"{masked_local}@{domain}"
+
+
+def _ensure_admin_host(request: Request) -> None:
+    """Block admin API access when called from the public worldgame.in host."""
+    host = (request.headers.get("host") or "").split(":")[0].strip().lower()
+    if host in {"worldgame.in", "www.worldgame.in"}:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+
+def _ensure_otp_table(db) -> None:
+    db.execute(text("""
+        CREATE TABLE IF NOT EXISTS admin_login_otps (
+            identity_key VARCHAR(64) PRIMARY KEY,
+            code_hash VARCHAR(64) NOT NULL,
+            expires_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0
+        )
+    """))
+
+
+def _send_otp_email(to_email: str, otp: str, username: str) -> None:
+    from email.message import EmailMessage
+    from app.services.newsletter_service import _open_smtp
+
+    msg = EmailMessage()
+    server, from_addr = _open_smtp()
+    try:
+        msg["Subject"] = "World Game Admin Login OTP"
+        msg["From"] = from_addr
+        msg["To"] = to_email
+        msg.set_content(
+            f"Hello {username},\n\n"
+            f"Your 6-digit World Game Admin verification code is: {otp}\n\n"
+            "This code expires in 10 minutes. If you did not request this login, please ignore this email.\n"
+        )
+        server.send_message(msg)
+    finally:
+        server.quit()
+
+
+def _create_and_send_otp(db, identity_key: str, to_email: str, username: str) -> None:
+    _ensure_otp_table(db)
+    otp = f"{secrets.randbelow(1_000_000):06d}"
+    code_hash = hashlib.sha256(otp.encode("utf-8")).hexdigest()
+    expires_at = int(time.time()) + 600
+    db.execute(text("""
+        INSERT INTO admin_login_otps (identity_key, code_hash, expires_at, attempts)
+        VALUES (:k, :h, :exp, 0)
+        ON CONFLICT (identity_key) DO UPDATE
+        SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0
+    """), {"k": identity_key, "h": code_hash, "exp": expires_at})
+    db.commit()
+    _send_otp_email(to_email, otp, username)
+
+
+def _verify_email_otp(db, identity_key: str, code: str) -> bool:
+    clean = (code or "").strip()
+    if len(clean) != 6 or not clean.isascii() or not clean.isdigit():
+        return False
+    _ensure_otp_table(db)
+    row = db.execute(text("""
+        SELECT code_hash, expires_at, attempts FROM admin_login_otps WHERE identity_key = :k
+    """), {"k": identity_key}).mappings().first()
+    if not row:
         return False
     now = int(time.time())
-    for offset in (0, -30, 30):
-        timestamp = now + offset
-        if secrets.compare_digest(_generate_totp_code(secret, timestamp), code):
-            result = db.execute(text("""
-                INSERT INTO admin_used_totp (identity_key, last_step) VALUES (:key, :step)
-                ON CONFLICT (identity_key) DO UPDATE SET last_step = excluded.last_step
-                WHERE admin_used_totp.last_step < excluded.last_step
-            """), {"key": hashlib.sha256(secret.encode()).hexdigest(), "step": timestamp // 30})
-            return result.rowcount == 1
+    if int(row["expires_at"]) < now or int(row["attempts"]) >= 5:
+        db.execute(text("DELETE FROM admin_login_otps WHERE identity_key = :k"), {"k": identity_key})
+        db.commit()
+        return False
+    candidate_hash = hashlib.sha256(clean.encode("utf-8")).hexdigest()
+    if secrets.compare_digest(candidate_hash, row["code_hash"]):
+        db.execute(text("DELETE FROM admin_login_otps WHERE identity_key = :k"), {"k": identity_key})
+        db.commit()
+        return True
+    db.execute(text("UPDATE admin_login_otps SET attempts = attempts + 1 WHERE identity_key = :k"), {"k": identity_key})
+    db.commit()
     return False
 
 
 def _member(db, username):
     return db.execute(text("""
-        SELECT u.id, u.email, u.role, u.totp_enabled, u.totp_secret, l.revision
+        SELECT u.id, u.email, u.role, l.revision
         FROM admin_team_logins l JOIN admin_team_users u ON u.id=l.user_id
         WHERE l.username=:username AND u.status='active' AND u.role IN ('Editor','Viewer')
     """), {"username": username}).mappings().first()
@@ -172,19 +249,19 @@ TEAM_EDIT = {"change_articles", "replace_image", "save_categories", "trigger_wor
 
 
 def require_admin(request: Request, token: str = Depends(oauth2_scheme)):
+    _ensure_admin_host(request)
     settings = get_settings()
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
         if payload.get("role") in ("admin", "team") and payload.get("mfa") is not True:
-            raise HTTPException(401, "Sign in with your authenticator.")
+            raise HTTPException(401, "Sign in with your email OTP.")
         if payload.get("role") == "team" and payload.get("sub"):
             from app.api.routes.admin_ops import _ensure_tables
             _ensure_tables()
             with SessionLocal() as db:
                 member = _member(db, payload["sub"])
                 if (not member or member["revision"] != payload.get("revision")
-                        or member["role"] != payload.get("access_role")
-                        or not member["totp_enabled"]):
+                        or member["role"] != payload.get("access_role")):
                     raise HTTPException(401, "Team access changed. Sign in again.")
                 endpoint = request.scope["endpoint"].__name__
                 if endpoint in TEAM_READ or (member["role"] == "Editor" and endpoint in TEAM_EDIT):
@@ -213,8 +290,9 @@ def get_lockout_status(request: Request):
     }
 
 
-@router.post("/login", response_model=TokenResponse | AuthenticatorStep)
+@router.post("/login", response_model=TokenResponse | OtpStep)
 def login(req: LoginRequest, request: Request):
+    _ensure_admin_host(request)
     settings = get_settings()
     client_ip = _get_client_ip(request)
 
@@ -241,18 +319,36 @@ def login(req: LoginRequest, request: Request):
 
     claims = None
     if username and secrets.compare_digest(password.encode(), expected_pwd.encode()):
-        from app.api.routes.admin_ops import _ensure_tables
+        from app.api.routes.admin_ops import _ensure_tables, _seed_initial_users
         _ensure_tables()
         owner = username.lower() == expected_user.lower()
         with SessionLocal() as db:
+            _seed_initial_users(db)
             member = None if owner else _member(db, username.lower())
             if owner or member:
-                secret = settings.ADMIN_TOTP_SECRET.strip().upper() if owner else member["totp_secret"]
-                if not secret or (member and not member["totp_enabled"]):
-                    raise HTTPException(403, "Authenticator setup required. Contact the owner.")
+                login_email = (
+                    member["email"]
+                    if member
+                    else (
+                        db.execute(text("SELECT email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1")).scalar()
+                        or settings.SMTP_USERNAME
+                        or ""
+                    )
+                ).strip()
+                if not login_email or "@" not in login_email:
+                    raise HTTPException(403, "Account email is not configured. Contact the owner.")
+                identity_key = hashlib.sha256(f"{'owner' if owner else username.lower()}:{login_email.lower()}".encode()).hexdigest()
                 if not req.code:
-                    return AuthenticatorStep()
-                if _consume_code(db, secret, req.code.strip()):
+                    try:
+                        _create_and_send_otp(db, identity_key, login_email, expected_user if owner else username.lower())
+                    except Exception as exc:
+                        logger.error(f"Failed to send login OTP email to {login_email}: {exc}")
+                        raise HTTPException(
+                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Could not send verification OTP email. Check SMTP settings.",
+                        )
+                    return OtpStep(masked_email=_mask_email(login_email))
+                if _verify_email_otp(db, identity_key, req.code.strip()):
                     claims = {"sub": expected_user if owner else username.lower(), "mfa": True,
                               "role": "admin" if owner else "team",
                               "access_role": "Owner" if owner else member["role"]}
@@ -260,12 +356,9 @@ def login(req: LoginRequest, request: Request):
                         claims["revision"] = member["revision"]
                         db.execute(text("UPDATE admin_team_users SET last_active_at=CURRENT_TIMESTAMP WHERE id=:id"),
                                    {"id": member["id"]})
-                    login_email = member["email"] if member else db.execute(text(
-                        "SELECT email FROM admin_team_users WHERE role='Owner' ORDER BY id LIMIT 1"
-                    )).scalar() or expected_user
                     db.execute(text("""
                         INSERT INTO admin_login_history (user_email, role, ip_address, method, success)
-                        VALUES (:email, :role, :ip, 'password + TOTP', TRUE)
+                        VALUES (:email, :role, :ip, 'password + Email OTP', TRUE)
                     """), {"email": login_email,
                            "role": claims["access_role"], "ip": client_ip[:128]})
                     db.commit()

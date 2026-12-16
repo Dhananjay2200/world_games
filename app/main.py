@@ -315,7 +315,6 @@ if os.path.exists(dist_dir) and os.path.exists(assets_dir):
     @app.get("/", tags=["Frontend"])
     @app.get("/app", tags=["Frontend"])
     @app.get("/catalog", tags=["Frontend"])
-    @app.get("/admin", tags=["Frontend"])
     @app.get("/privacy", tags=["Frontend"])
     @app.get("/privacy-policy", tags=["Frontend"])
     @app.get("/editorial-policy", tags=["Frontend"])

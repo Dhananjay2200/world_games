@@ -878,7 +878,7 @@ def list_admin_users(_admin: str = Depends(require_admin)):
         """)).mappings().all()
         settings = get_settings()
         owner_id = next((u["id"] for u in users if u["role"] == "Owner"), None)
-        members = [dict(u, can_edit_email=u["id"] == owner_id, login_ready=bool(u["username"] and u["totp_enabled"] and settings.ADMIN_PASSWORD)) for u in users]
+        members = [dict(u, can_edit_email=u["id"] == owner_id, login_ready=bool(u["username"] and u["email"] and settings.ADMIN_PASSWORD)) for u in users]
         return {"users": members, "login_history": [dict(h) for h in history]}
     finally:
         db.close()
@@ -904,7 +904,7 @@ def invite_admin_user(payload: InviteUserPayload, request: Request, admin_user: 
         row = db.execute(
             text("""
                 INSERT INTO admin_team_users (name, email, role, totp_enabled, totp_required, totp_secret, status)
-                VALUES (:name, :email, :role, FALSE, :treq, :secret, 'invited')
+                VALUES (:name, :email, :role, TRUE, FALSE, :secret, 'active')
                 RETURNING id, name, email, role, totp_enabled, totp_required, status, last_active_at, created_at
             """),
             {"name": name, "email": email, "role": role, "treq": totp_required, "secret": secret},

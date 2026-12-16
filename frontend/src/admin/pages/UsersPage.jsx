@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
+import { MailCheck, Trash2, UserPlus } from 'lucide-react';
 import { apiUrl } from '../../config';
 
 export default function UsersPage({ token = '' }) {
@@ -11,8 +11,6 @@ export default function UsersPage({ token = '' }) {
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [role, setRole] = useState('Editor');
-  const [totpModal, setTotpModal] = useState(null);
-  const [totpCode, setTotpCode] = useState('');
   const [toast, setToast] = useState('');
 
   const checkedFetch = async (...args) => {
@@ -52,7 +50,7 @@ export default function UsersPage({ token = '' }) {
     });
     if (res.ok) {
       setOwnerEmail(null);
-      setToast('Owner email saved. Your username and authenticator are unchanged.');
+      setToast('Owner email saved.');
       await loadUsers();
     }
     setSavingEmail(false);
@@ -102,32 +100,6 @@ export default function UsersPage({ token = '' }) {
     }
   };
 
-  const openTotpSetup = async (user) => {
-    const res = await checkedFetch(apiUrl(`/api/v1/admin-ops/users/${user.id}/totp/setup`), { method: 'POST', headers });
-    if (res.ok) {
-      const data = await res.json();
-      setTotpModal({ user, ...data });
-      setTotpCode('');
-    }
-  };
-
-  const verifyTotp = async () => {
-    if (!totpModal) return;
-    const res = await checkedFetch(apiUrl(`/api/v1/admin-ops/users/${totpModal.user.id}/totp/verify`), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ code: totpCode }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      setToast(`Authenticator enrolled for ${totpModal.user.email}.`);
-      setTotpModal(null);
-      await loadUsers();
-    } else {
-      setToast(typeof data.detail === 'string' ? data.detail : 'Invalid TOTP code.');
-    }
-  };
-
   const removeUser = async (userId) => {
     if (!window.confirm('Remove this team record?')) return;
     const res = await checkedFetch(apiUrl(`/api/v1/admin-ops/users/${userId}`), { method: 'DELETE', headers });
@@ -157,7 +129,7 @@ export default function UsersPage({ token = '' }) {
             <option value="Viewer">Viewer</option>
           </select>
           <button type="submit" className="w-full h-10 rounded-[10px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">Add member</button>
-          <p className="text-xs text-[var(--wg-muted)]">All members use the shared server password. Enroll each member in Google Authenticator before sign-in. No email is sent.</p>
+          <p className="text-xs text-[var(--wg-muted)]">All members use the shared server password and receive a 6-digit login OTP on their saved email.</p>
         </form>
 
         <div className="lg:col-span-2 space-y-6">
@@ -167,7 +139,7 @@ export default function UsersPage({ token = '' }) {
                 <tr className="border-b border-[var(--wg-border)] text-[var(--wg-muted)]">
                   <th className="py-3 px-4 font-bold uppercase tracking-wider">Member</th>
                   <th className="py-3 px-4 font-bold uppercase tracking-wider">Role</th>
-                  <th className="py-3 px-4 font-bold uppercase tracking-wider">Authenticator</th>
+                  <th className="py-3 px-4 font-bold uppercase tracking-wider">Login OTP</th>
                   <th className="py-3 px-4 font-bold uppercase tracking-wider text-right">Actions</th>
                 </tr>
               </thead>
@@ -202,12 +174,10 @@ export default function UsersPage({ token = '' }) {
                       </select>
                     </td>
                     <td className="py-3.5 px-4">
-                      {u.role === 'Owner' ? 'Server TOTP' : u.totp_enabled ? (
-                        <span className="inline-flex items-center gap-1 text-[#A3E635] font-semibold"><ShieldCheck className="w-3.5 h-3.5" /> Active</span>
+                      {u.email ? (
+                        <span className="inline-flex items-center gap-1 text-[#A3E635] font-semibold"><MailCheck className="w-3.5 h-3.5" /> Email OTP</span>
                       ) : (
-                        <button type="button" onClick={() => openTotpSetup(u)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/15 text-amber-400 text-[11px] font-bold cursor-pointer">
-                          <KeyRound className="w-3 h-3" /> Set up TOTP
-                        </button>
+                        <span className="text-amber-400 font-semibold">Email required</span>
                       )}
                     </td>
                     <td className="py-3.5 px-4 text-right">
@@ -246,21 +216,6 @@ export default function UsersPage({ token = '' }) {
           </div>
         </div>
       </div>
-
-      {totpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60" onClick={() => setTotpModal(null)}>
-          <div className="rounded-[12px] border border-[var(--wg-border)] bg-[var(--wg-surface)] max-w-md w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-bold">Enroll authenticator for {totpModal.user.email}</h3>
-            <p className="text-xs text-[var(--wg-muted)]">Add this secret in Google Authenticator / Authy, then enter the 6-digit code:</p>
-            <div className="p-3 rounded-[8px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] font-mono text-xs break-all text-[#A3E635]">{totpModal.secret}</div>
-            <input type="text" value={totpCode} onChange={(e) => setTotpCode(e.target.value)} placeholder="6-digit TOTP code" className="w-full h-10 px-3 rounded-[10px] border border-[var(--wg-border)] bg-[var(--wg-input-bg)] text-xs text-[var(--wg-text)] outline-none" />
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setTotpModal(null)} className="px-3 h-9 rounded-[8px] border border-[var(--wg-border)] text-xs cursor-pointer">Cancel</button>
-              <button type="button" onClick={verifyTotp} className="px-4 h-9 rounded-[8px] bg-[#7C3AED] text-white text-xs font-bold cursor-pointer">Verify & Activate</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
