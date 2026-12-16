@@ -225,7 +225,10 @@ class SchedulerService:
                         candidate = await SchedulerService._pick_auto_news_candidate(
                             db, topic_category=topic["name"], subcategory=topic.get("subcategory"))
                 if candidate is None:
-                    logger.warning(f"No fresh story for {topic['name']}. Retrying within this round.")
+                    logger.warning(f"No fresh story for {topic['name']}. Moving to next topic immediately.")
+                    if not await SchedulerService._sleep_checking_db(5):
+                        break
+                    continue
                 elif not _stop_event.is_set():
                     await run_single_game_workflow(
                         topic_name=candidate.get("topic_name"),
