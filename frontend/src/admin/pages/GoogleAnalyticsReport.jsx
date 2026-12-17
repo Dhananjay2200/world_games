@@ -61,15 +61,6 @@ export default function GoogleAnalyticsReport({ days, fromDate = '', toDate = ''
         </dl>
       ) : <p role="status" className="text-sm">{partial ? 'Select both dates.' : error || 'Loading GA4 report...'}</p>}
       {result && !compact && <Breakdown data={result} />}
-      <details className="text-xs text-[var(--wg-muted)]">
-        <summary className="cursor-pointer font-semibold">Connect Google Analytics</summary>
-        <ol className="list-decimal pl-5 mt-2 space-y-1">
-          <li>Save your web stream Measurement ID in Settings &gt; Integrations.</li>
-          <li>Turn off automatic browser history page views in GA4 to prevent duplicates.</li>
-          <li>Enable Google Analytics Data API and grant the service account Viewer access to the property.</li>
-          <li>Set GA4_PROPERTY_ID and GOOGLE_APPLICATION_CREDENTIALS on the server, then restart it.</li>
-        </ol>
-      </details>
     </section>
   );
 }
