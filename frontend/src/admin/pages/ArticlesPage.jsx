@@ -411,8 +411,18 @@ export default function ArticlesPage({
                               <XCircle className="w-3.5 h-3.5" /> Reject
                             </button>
                           )}
-                          <button type="button" disabled={a.status !== 'PUBLISHED'} title={a.hero_pinned ? 'Unpin hero' : 'Pin to hero'} onClick={() => perform(() => onAction(a.hero_pinned ? 'unpin' : 'pin', [a.id]), 'Hero updated.')} className="p-1.5 rounded-lg hover:bg-[var(--wg-input-bg)] cursor-pointer">
-                            <Pin className="w-4 h-4 text-[#A3E635]" />
+                          <button
+                            type="button"
+                            disabled={a.status !== 'PUBLISHED'}
+                            title={a.hero_pinned ? 'Pinned to hero (click to unpin)' : 'Pin to hero'}
+                            onClick={() => perform(() => onAction(a.hero_pinned ? 'unpin' : 'pin', [a.id]), 'Hero updated.')}
+                            className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                              a.hero_pinned
+                                ? 'bg-[#A3E635]/20 text-[#A3E635] ring-1 ring-[#A3E635]/50'
+                                : 'hover:bg-[var(--wg-input-bg)] text-[#A3E635]'
+                            }`}
+                          >
+                            <Pin className={`w-4 h-4 ${a.hero_pinned ? 'fill-current' : ''}`} />
                           </button>
                           <button
                             type="button"
